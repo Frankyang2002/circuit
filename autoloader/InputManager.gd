@@ -1,0 +1,216 @@
+extends Node2D
+
+const ABOVE = GameState.ABOVE
+const BASE = GameState.BASE
+const BELOW = GameState.BELOW
+
+
+# NOTE: Adding paths is real time, removing is not real time and updates when we have a new cycle
+var curr_position:Vector3i
+var prev_position:Vector3i
+var is_dragging = false
+var is_deleting = false
+var prev_entity:Entity= null
+var layer_view = BASE # We will have layer view based on what we are doing 
+var wire_path:Array[Wire] = [] # Used to remove wires that dragged onto non-available space
+
+func _process(delta: float) -> void:
+	if is_dragging:
+		var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),0))
+		create_wire_path(entity)
+	elif is_deleting:
+		manage_wire_deletion()
+	
+
+
+# Holding down only creates wire paths, that is the goal of the game which is logistics
+# NOTE: Only when dragging wire will this function continue to occur, this function only starts the draggin for transformers etc
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if GameState.game_state == GameState.NORMAL:
+			if not GridManager.grid.has(GridManager.world_to_grid(get_global_mouse_position(),layer_view)):
+				return
+		
+			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),layer_view))
+				create_wire_path(entity, layer_view)
+			
+			elif event.button_index == MOUSE_BUTTON_LEFT and event.is_released():
+				release_drag()
+				path_reassign_all()
+
+
+			elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+				is_deleting = true
+				manage_wire_deletion()
+				
+	
+			elif event.button_index == MOUSE_BUTTON_RIGHT and event.is_released():
+				is_deleting = false
+				path_reassign_all()
+				
+		elif GameState.game_state == GameState.CHOOSING:
+			# Places the object on the grid chose
+			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				# When choosin where to put a reward transformer or substation, directly adds if nothing, replaces wire if click over wire.
+				var entity:Entity = GridManager.get_entity(GridManager.world_to_grid(get_global_mouse_position(),0))
+				if entity == null:
+					GridManager.add_entity(GridManager.world_to_grid(get_global_mouse_position(),0),GameState.chosen_entity)
+					
+					
+				elif entity is not Wire:
+					var new_entity = GameState.chosen_entity
+					new_entity.input_entities = entity.input_entities
+					new_entity.output_entities = entity.output_entities
+					GameState.wire_inventory[BASE] += 1
+					GridManager.remove_entity(entity)
+					GridManager.add_entity(GridManager.world_to_grid(get_global_mouse_position(),0),new_entity)
+		else:
+			return
+
+func path_reassign_all():
+	GameState.distance_calculation()
+	for power in GameState.powers:
+		power.assign_path()
+
+func release_drag():
+	if is_dragging:
+		# This is for rail placing
+		is_dragging = false
+		# If we are using alternate wires we remove them if we do not have an output
+		if layer_view != BASE:
+			var base_entity:Entity = GridManager.get_entity(GridManager.world_to_grid(get_global_mouse_position(),BASE))
+			if not base_entity or base_entity is PowerSource:
+				remove_wire_path()
+			else:
+				wire_path = []
+					
+func manage_wire_deletion():
+	var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),layer_view))
+	if layer_view != BASE and entity is Wire:
+		add_wire_section_to_path(entity)
+		remove_wire_path()
+	elif entity is Wire:
+		wire_path = []
+		wire_path.append(entity)
+		remove_wire_path()
+
+# NOTE: Make sure that we indicate that underground wires cannot have multiple outputs or inputs, only one input and output
+func create_wire_path(entity:Entity = null, layer_view:int = BASE):
+	
+	var mouse_position = GridManager.world_to_grid(get_global_mouse_position())
+	# New position is in grid view
+	var new_position:Vector3i = Vector3i(mouse_position.x,mouse_position.y,layer_view)
+	
+	# For the start of drag:
+	# Base view we can place wires wherever
+	# Other views the wires must be draged from a start to an end point to connect 2 spots as a route, t
+	if not is_dragging:
+		if GameState.wire_inventory[layer_view] <= 0:
+			print("no more wires")
+			return
+		is_dragging = true
+		if entity and layer_view != BASE:
+			# We cannot connect and cross things in non base view
+			return
+		elif layer_view != BASE:
+			# Need requirement we have a thing below, for non base wires they  must connect a start to an end
+			var base_entity = GridManager.get_infrastructure(Vector3i(mouse_position.x,mouse_position.y,0))
+			if entity:
+				# Creates a wire and put at position
+				var curr_wire = initiate_wire_placement(new_position)
+				base_entity.output_entities = curr_wire
+				curr_wire.input_entities = base_entity
+				if base_entity is Wire:
+					base_entity.update_visuals()
+				curr_wire.update_visuals()
+				
+				wire_path.append(curr_wire)
+				prev_entity = curr_wire
+				
+		elif entity:
+			prev_entity = entity
+		else:
+			# Creates a wire and put at position
+			prev_entity = initiate_wire_placement(new_position)
+	elif curr_position != new_position and is_dragging:
+		# When we move to a new grid position
+		prev_position = curr_position
+		curr_position = new_position
+		
+		# If drag to entity we connect them
+		if entity:
+			if GridManager.loop_check(prev_entity, entity):
+				print("loop detected")
+				return
+			elif layer_view != BASE:
+				# fail if loop is created or if we cross in other view, fail the pathmaking
+				remove_wire_path()
+			else:
+				entity.input_entities.append(prev_entity)
+				prev_entity.output_entities.append(entity)
+				if prev_entity is Wire:
+					prev_entity.update_visuals()
+				prev_entity = entity 
+		else:
+			if GameState.wire_inventory[layer_view] <= 0:
+				print("no more wires")
+				return
+			# Create wire, put wire in 
+			var curr_wire = get_wire(layer_view)
+			GridManager.add_entity(curr_position,curr_wire)
+			curr_wire.input_entities.append(prev_entity)
+			prev_entity.output_entities.append(curr_wire)
+			if prev_entity is Wire:
+				prev_entity.update_visuals()
+			curr_wire.update_visuals()
+				
+			wire_path.append(curr_wire)
+			prev_entity = curr_wire
+
+func initiate_wire_placement(new_position: Vector3i) -> Wire:
+	curr_position = new_position
+	prev_position = new_position
+	var curr_wire = get_wire(layer_view)
+	GridManager.add_entity(curr_position,curr_wire)
+	prev_entity = curr_wire
+	return curr_wire
+
+# To be more efficient we only create wires when needed, and reuse when not
+func get_wire(type:int) -> Wire:
+	GameState.wire_inventory[type] -= 1
+	return GridManager.WireScene.instantiate()
+
+# Loops 
+func remove_wire_path():
+	for wire in wire_path:
+		for entity in wire.input_entities:
+			entity.output_entities.erase(wire)
+			if entity is Wire:
+				entity.update_visuals()
+				print("deleting")
+		for entity in wire.output_entities:
+			entity.input_entities.erase(wire)
+			if entity is Wire:
+				entity.update_visuals()
+				print("deleting")
+		wire.input_entities = []
+		wire.output_entities = []
+		wire.update_visuals()
+		GridManager.remove_entity(wire)
+		GridManager.remove_child(wire)
+		for child in wire.get_children():
+			child.queue_free()
+		wire.queue_free()
+		GameState.wire_inventory[wire.grid_position.z] += 1
+	wire_path = []
+
+func add_wire_section_to_path(wire:Wire):
+	wire_path.append(wire)
+	for wire_input in wire.input_entities:
+		if wire_input not in wire_path and wire_input.grid_position.z == layer_view:
+			add_wire_section_to_path(wire_input)
+
+	for wire_output in wire.output_entities:
+		if wire_output not in wire_path and wire_output.grid_position.z == layer_view:
+			add_wire_section_to_path(wire_output)

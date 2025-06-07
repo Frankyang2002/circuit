@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://ciiy1gb6n3td4"]
+
+[ext_resource type="Script" uid="uid://b8gtspg5ncodc" path="res://scenes/Entities/transformer/transformer.gd" id="1_pkujs"]
+
+[node name="Transformer" type="Node2D"]
+script = ExtResource("1_pkujs")

@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3 uid="uid://dpayqpv4gdjch"]
+
+[ext_resource type="Script" uid="uid://ojrann3whh3q" path="res://scenes/Entities/PowerSink/power_sink.gd" id="1_66pgd"]
+[ext_resource type="Texture2D" uid="uid://45cbprhgffy3" path="res://assets/additional/WALES.png" id="2_xpvtj"]
+
+[node name="PowerSink" type="Node2D"]
+script = ExtResource("1_66pgd")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource("2_xpvtj")

@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3 uid="uid://eyrotap2vo1m"]
+
+[ext_resource type="Script" uid="uid://yw5c6r14u5xb" path="res://scenes/Entities/PowerSource/power_source.gd" id="1_vm546"]
+[ext_resource type="Texture2D" uid="uid://be0k0wrfcnc5q" path="res://assets/additional/Invention_international_alliances.png" id="2_x4x8u"]
+
+[node name="PowerSource" type="Node2D"]
+script = ExtResource("1_vm546")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource("2_x4x8u")
