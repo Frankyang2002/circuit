@@ -1,0 +1,34 @@
+[gd_scene load_steps=4 format=3 uid="uid://dqlweu7ul5jd6"]
+
+[ext_resource type="Script" uid="uid://cst6hpt1lmnwj" path="res://scenes/choices/choice_popup.gd" id="1_73oco"]
+[ext_resource type="PackedScene" uid="uid://df30qnsorubg1" path="res://scenes/choices/choice_card.tscn" id="1_ln22m"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_73oco"]
+bg_color = Color(1, 1, 1, 0.780392)
+
+[node name="ChoicePopup" type="CanvasLayer"]
+script = ExtResource("1_73oco")
+
+[node name="Panel" type="Panel" parent="."]
+modulate = Color(1, 1, 1, 0.635294)
+offset_right = 1919.0
+offset_bottom = 1088.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_73oco")
+
+[node name="Choice3" parent="." instance=ExtResource("1_ln22m")]
+offset_left = 211.0
+offset_top = 225.0
+offset_right = -1355.0
+offset_bottom = -255.0
+
+[node name="Choice2" parent="." instance=ExtResource("1_ln22m")]
+offset_left = 765.0
+offset_top = 227.0
+offset_right = -762.0
+offset_bottom = -314.0
+
+[node name="Choice1" parent="." instance=ExtResource("1_ln22m")]
+offset_left = 1267.0
+offset_top = 225.0
+offset_right = -281.0
+offset_bottom = -296.0

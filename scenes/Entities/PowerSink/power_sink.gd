@@ -27,10 +27,11 @@ func _ready() -> void:
 	z_index = 2
 
 func _process(delta: float) -> void:
-	for power in power_assigned.keys():
-		power_assigned[power] -= delta
-		if power_assigned[power] < 0:
-			GameManager.game_over()
+	if GameState.game_state == GameState.NORMAL:
+		for power in power_assigned.keys():
+			power_assigned[power] -= delta
+			if power_assigned[power] < 0:
+				GameManager.game_over()
 
 func cycle_pass():
 	prepare_demand()
@@ -41,6 +42,7 @@ func prepare_demand():
 func recieve_power(power: Power):
 	power_assigned.erase(power)
 	curr_demand -= 1
+	GameManager.power_progression += 1
 	
 func set_tier(value:int):
 	demand_tier = value

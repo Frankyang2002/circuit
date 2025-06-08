@@ -6,8 +6,10 @@ const BASE = GameState.BASE
 const BELOW = GameState.BELOW
 
 
+var power_progression:int = 0
+var power_checkpoints = [3, 25, 50, 100, 200]
 
-var cycle = 0
+var cycle:int = 0
 var cycle_timer:float
 var cycle_length:float = 5.0
 var cycle_active:bool = true
@@ -21,12 +23,12 @@ var reward_pool = {
 	"Entity_Type": {
 		"Wires": 0.6,
 		"Substation": 0.1,
-		"Transformer": 0.3
+		"Transformer": 0.0
 	},
 	"Wires": {
-		ABOVE: 1.0,
+		ABOVE: 0.0,
 		BASE: 0.75,
-		BELOW: 0.25
+		BELOW: 0.00
 	},
 	"Substation": {
 		1: 0.05,
@@ -52,33 +54,45 @@ var reward_pool = {
 		}
 	}
 }
-var choice_amount: int = 3
+
+var ChoicePopupScene = preload("res://scenes/choices/choice_popup.tscn")
+var choice_popup: ChoicePopup
+var choice_amount = 3
 
 func _ready() -> void:
+	choice_popup = ChoicePopupScene.instantiate()
+	add_child(choice_popup)
+	choice_popup.hide()
 	GameState.distance_calculation()
 
 # Timer for each cycle
 func _process(delta: float) -> void:
-	if cycle_active:
-		cycle_timer -= delta
-		if cycle_timer <= 0.0:
-			cycle_active = false
-			next_cycle()
+	if GameState.game_state == GameState.NORMAL:
+		if power_progression in power_checkpoints:
+			next_phase()
+			power_checkpoints.erase(power_progression)
+		
+		if cycle_active:
+			cycle_timer -= delta
+			if cycle_timer <= 0.0:
+				cycle_active = false
+				next_cycle()
 
 func next_cycle():
 	#print("next cycle")
 	cycle_timer = cycle_length
 	cycle_active = true
-	if cycle != 0 and cycle % 9 == 0:
-		generate_choices()
-	if cycle % 3 == 0:
+	if cycle % 10 == 0:
 		spawn_sink()
 	create_demand()
 
+func next_phase():
+	cycle_active = false
+	generate_choices()
+
 func generate_choices():
-	return # not done
 	GameState.game_state = GameState.NOGRID
-	var choices = []
+	var choices:Array[Dictionary] = [] as Array[Dictionary]
 	for choice in range(choice_amount):
 		# Get an entity type
 		var entity_type:String = choice_from_pool(reward_pool["Entity_Type"])
@@ -86,66 +100,75 @@ func generate_choices():
 		var choice_name:String = ""
 		match entity_type:
 			"Wires":
-				var wire_type:String = choice_from_pool(reward_pool["Wires"])
+				var wire_type:int = choice_from_pool(reward_pool["Wires"])
 				var wire_amount:int = 0
 				match wire_type:
 					ABOVE:
-						choice_name = "Power Lines"
+						choice_name = "PowerLines"
 						choice_text = "Allows High Voltage power to travel above the power grid. Power lines cannot cross or split off"
 						wire_amount = 3
 					BASE:
-						choice_name = "Grid Lines"
+						choice_name = "GridLines"
 						choice_text = "Can split off and have many inputs and outputs. Accepts all Voltage Levels"
 						wire_amount = 5
 					BELOW:
-						choice_name = "Underground Wires"
+						choice_name = "UndergroundWires"
 						choice_text = "Cannot support high Voltage Levels"
 						wire_amount = 3
 				
 				choices.append({
-					entity_type:wire_type,
+					"type":wire_type,
 					"entity_name": choice_name,
 					"text": choice_text,
 					"amount": wire_amount
 				})
 			"Substation":
-				var output_tier:String = choice_from_pool(reward_pool["Substation"])
+				var output_tier:int = choice_from_pool(reward_pool["Substation"])
 				choices.append({
-					entity_type:output_tier,
-					"entity_name": "Substation",
+					"tier":output_tier,
+					"entity_name": "SubStation",
 					"text": "A Power Source that outputs power, placed after chosen permanently on the grid"
 				})
 			"Transformer":
-				var input_tier:String = choice_from_pool(reward_pool["Substation"]["Input_Tier"])
-				var output_tier:String = choice_from_pool(reward_pool["Substation"]["Output_Tier"])
+				var input_tier:int = choice_from_pool(reward_pool["Substation"]["Input_Tier"])
+				var output_tier:int = choice_from_pool(reward_pool["Substation"]["Output_Tier"])
 				choices.append({
-					entity_type: {
+					"tiers": {
 						"Input_Tier": input_tier,
 						"Output_Tier": output_tier
 					},
 					"entity_name": "Transformer",
 					"text": "A device that either increases or decreases the voltage of the inputted power"
 				})
+	choice_popup.display_choice(choices)
+	
 	
 
 # Give to player the reward when choosing a choice
 func generate_rewards(dict:Dictionary):
-	for entity in dict.keys():
-		match entity:
-			"Wires":  # We do not create the wires, we just add it to the gamestate which acts as inventory, 
-				GameState.wire_inventory[dict[entity]] += dict["wire_amount"]
-			"Substation":
-				GameState.chosen_entity = PowerSource.new()
-			"Transformer":
-				var new_transformer = Transformer.new()
-				new_transformer.input_tier = dict[entity]["Input_Tier"]
-				new_transformer.output_tier = dict[entity]["Output_Tier"]
-				entity_reward_placement(new_transformer)
+	choice_popup.hide()
+	GameState.game_state = GameState.NORMAL
+	match dict["entity_name"]:
+		"GridLines": 
+			GameState.wire_inventory[dict["type"]] += dict["amount"]
+		"SubStation":
+			var new_powersource = PowerSource.new()
+			new_powersource.set_tier(dict["tier"])
+			entity_reward_placement(new_powersource)
+		"Transformer":
+			var new_transformer = Transformer.new()
+			new_transformer.input_tier = dict["tiers"]["Input_Tier"]
+			new_transformer.output_tier = dict["tiers"]["Output_Tier"]
+			entity_reward_placement(new_transformer)
+	
+	
 
 # The state when the player chooses where to place the substation or transformer when getting the reward for it
 func entity_reward_placement(entity:Entity): 
 	GameState.game_state = GameState.CHOOSING
 	GameState.chosen_entity = entity
+	
+	
 
 func choice_from_pool(dict:Dictionary):
 	var total_weight = 0.0

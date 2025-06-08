@@ -1,0 +1,34 @@
+[gd_scene load_steps=2 format=3 uid="uid://df30qnsorubg1"]
+
+[ext_resource type="Script" uid="uid://c88cxq03f25r" path="res://scenes/choices/choice_card.gd" id="1_43qof"]
+
+[node name="ChoiceCard" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_43qof")
+
+[node name="VBoxContainer" type="VBoxContainer" parent="."]
+layout_mode = 0
+offset_right = 364.0
+offset_bottom = 522.0
+alignment = 1
+
+[node name="Title" type="Label" parent="VBoxContainer"]
+layout_mode = 2
+text = "Sample Text"
+horizontal_alignment = 1
+
+[node name="CenterContainer" type="CenterContainer" parent="VBoxContainer"]
+layout_mode = 2
+
+[node name="Icon" type="TextureButton" parent="VBoxContainer/CenterContainer"]
+layout_mode = 2
+
+[node name="Description" type="Label" parent="VBoxContainer"]
+layout_mode = 2
+text = "Description Lol"
+horizontal_alignment = 1

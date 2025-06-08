@@ -51,7 +51,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				
 		elif GameState.game_state == GameState.CHOOSING:
 			# Places the object on the grid chose
-			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed and GameState.chosen_entity:
 				# When choosin where to put a reward transformer or substation, directly adds if nothing, replaces wire if click over wire.
 				var entity:Entity = GridManager.get_entity(GridManager.world_to_grid(get_global_mouse_position(),0))
 				if entity == null:

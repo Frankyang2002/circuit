@@ -14,3 +14,7 @@ func transform_power():
 	
 func can_input(input_power: Power):
 	return input_power.tier == input_tier 
+
+func set_transformation(input_tier:int, output_tier:int):
+	
+	return

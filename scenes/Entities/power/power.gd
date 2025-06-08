@@ -4,6 +4,7 @@ class_name Power
 # Entities for assignment, source to sink
 var source:PowerSource
 var sink:PowerSink
+var is_assigned = false
 
 # tier textures
 var tier_textures = {
@@ -42,41 +43,42 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	# If reached next grid space, move it on the grid space, make new target grid position
 	# If there is no more path, that means it should be the sink and we give power to sink and remove self
-	if target_position == global_position and is_moving:
-		GridManager.move_power(self,target_grid_position)
-		
-		if sink and GridManager.get_infrastructure(grid_position) == sink:
+	if GameState.game_state == GameState.NORMAL:
+		if target_position == global_position and is_moving:
+			GridManager.move_power(self,target_grid_position)
+			if sink and GridManager.get_infrastructure(grid_position) == sink:
+				is_moving = false
+				sink.recieve_power(self)
+				GameState.powers.erase(self)
+				GridManager.remove_intention(self)
+				GridManager.remove_entity(self)
+				self.queue_free()
+				return
+			elif not path.is_empty():
+				target_grid_position = path.pop_front()
+				target_position = GridManager.grid_to_world(target_grid_position)
+			else:
+				#print("Sink not detected at end of journey")
+				is_moving = false
 			is_moving = false
-			sink.recieve_power(self)
-			GameState.powers.erase(self)
-			GridManager.remove_intention(self)
-			GridManager.remove_entity(self)
-			self.queue_free()
-			return
-		elif not path.is_empty():
-			target_grid_position = path.pop_front()
-			target_position = GridManager.grid_to_world(target_grid_position)
-		else:
-			print("Sink not detected at end of journey")
-		is_moving = false
-	
-	# Try to occupy intention space if no one is occupying it, 
-	# NOTE: it is ok if there is a power on the slot because we are only putting intention, it only moves when that power moves
-	if not GridManager.get_intention(target_grid_position):
-		GridManager.move_intention(target_grid_position,self,grid_position)
-	
-	# If we are not moving, if we occupied intention grid, and either there is no power there or the power there intends to move, we can move
-	if not is_moving and GridManager.get_intention(target_grid_position) == self:
-		#(not GridManager.get_power(target_grid_position) or (GridManager.get_power(target_grid_position).is_moving)) 
-		is_moving = true
-	
-	if is_moving:
-		global_position = global_position.move_toward(target_position, power_speed * base_grid_speed * delta)
+		
+		# Try to occupy intention space if no one is occupying it, 
+		# NOTE: it is ok if there is a power on the slot because we are only putting intention, it only moves when that power moves
+		if not GridManager.get_intention(target_grid_position):
+			GridManager.move_intention(target_grid_position,self,grid_position)
+		
+		# If we are not moving, if we occupied intention grid, and either there is no power there or the power there intends to move, we can move
+		if not is_moving and GridManager.get_intention(target_grid_position) == self:
+			#(not GridManager.get_power(target_grid_position) or (GridManager.get_power(target_grid_position).is_moving)) 
+			is_moving = true
+		
+		if is_moving:
+			global_position = global_position.move_toward(target_position, power_speed * base_grid_speed * delta)
 
 
 # Triggered on creation, path creation or demand creation, only triggered when no path
 func assign_path() -> void:
-	if path.is_empty():
+	if path.is_empty() and not is_assigned:
 		var distance_map:Dictionary = GameState.distance_map.duplicate()
 		var target_sink:PowerSink = null
 		var curr_path:Array[Vector3i] = []
@@ -96,6 +98,7 @@ func assign_path() -> void:
 			path = curr_path.duplicate()
 			sink = target_sink
 			target_sink.power_assigned.assign({self:target_sink.patience_limit})
+			is_assigned = true
 		else:
 			#print("did not find sink")
 			return
