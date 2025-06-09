@@ -24,7 +24,6 @@ var visuals = {
 
 func display_choice(choices:Array[Dictionary]):
 	show()
-	print(choices)
 	fill_choice(Choice1,choices[0])
 	fill_choice(Choice2,choices[1])
 	fill_choice(Choice3,choices[2])

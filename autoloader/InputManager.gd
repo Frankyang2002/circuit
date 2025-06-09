@@ -53,7 +53,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			# Places the object on the grid chose
 			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed and GameState.chosen_entity:
 				# When choosin where to put a reward transformer or substation, directly adds if nothing, replaces wire if click over wire.
-				var entity:Entity = GridManager.get_entity(GridManager.world_to_grid(get_global_mouse_position(),0))
+				var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),0))
 				if entity == null:
 					GridManager.add_entity(GridManager.world_to_grid(get_global_mouse_position(),0),GameState.chosen_entity)
 					
@@ -65,6 +65,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					GameState.wire_inventory[BASE] += 1
 					GridManager.remove_entity(entity)
 					GridManager.add_entity(GridManager.world_to_grid(get_global_mouse_position(),0),new_entity)
+				
+				GameManager.transition_state_normal()
 		else:
 			return
 
@@ -97,6 +99,8 @@ func manage_wire_deletion():
 
 # NOTE: Make sure that we indicate that underground wires cannot have multiple outputs or inputs, only one input and output
 func create_wire_path(entity:Entity = null, layer_view:int = BASE):
+	if GameState.game_state != GameState.NORMAL:
+		return
 	
 	var mouse_position = GridManager.world_to_grid(get_global_mouse_position())
 	# New position is in grid view

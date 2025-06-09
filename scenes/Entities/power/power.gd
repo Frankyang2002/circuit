@@ -35,7 +35,9 @@ func _ready() -> void:
 	entity_sprite = $Sprite2D
 	set_tier(source.supply_tier)
 	assign_path()
-	is_moving = true
+	target_grid_position = source.grid_position
+	target_position = GridManager.grid_to_world(target_grid_position)
+	is_moving = false
 
 # NOTE: Godot does not compute in parallel, so the empty allocations work
 # When activated, moves tile to tile based on path generated from assign path.
@@ -57,9 +59,8 @@ func _process(delta: float) -> void:
 			elif not path.is_empty():
 				target_grid_position = path.pop_front()
 				target_position = GridManager.grid_to_world(target_grid_position)
-			else:
+			#else:
 				#print("Sink not detected at end of journey")
-				is_moving = false
 			is_moving = false
 		
 		# Try to occupy intention space if no one is occupying it, 
@@ -73,6 +74,8 @@ func _process(delta: float) -> void:
 			is_moving = true
 		
 		if is_moving:
+			if power_tier != 3:
+				print(target_position)
 			global_position = global_position.move_toward(target_position, power_speed * base_grid_speed * delta)
 
 
@@ -100,7 +103,7 @@ func assign_path() -> void:
 			target_sink.power_assigned.assign({self:target_sink.patience_limit})
 			is_assigned = true
 		else:
-			#print("did not find sink")
+			print("did not find sink")
 			return
 
 func set_tier(value:int):

@@ -9,3 +9,4 @@ var output_entities:Array[Entity] = []
 var grid_position:Vector3i
 
 var entity_sprite:Sprite2D
+var is_placed:bool = false

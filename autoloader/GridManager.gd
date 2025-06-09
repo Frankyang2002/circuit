@@ -55,9 +55,15 @@ func add_entity(grid_position: Vector3i, entity:Entity):
 		grid[grid_position]["Infrastructure"] = entity
 		entity.z_index = 5
 	
-	GridManager.add_child(entity)
+	if entity.get_parent():
+		entity.reparent(self)
+	else:
+		add_child(entity)
+	if not entity.visible:
+		entity.show()
 	entity.grid_position = grid_position
 	entity.global_position = grid_to_world(grid_position)
+	entity.is_placed = true
 	
 	#if entity is not Wire:
 	#	fit_image_to_grid(entity.entity_sprite)

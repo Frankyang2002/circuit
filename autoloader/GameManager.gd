@@ -7,7 +7,7 @@ const BELOW = GameState.BELOW
 
 
 var power_progression:int = 0
-var power_checkpoints = [3, 25, 50, 100, 200]
+var power_checkpoints = [2, 5, 20, 100, 200]
 
 var cycle:int = 0
 var cycle_timer:float
@@ -15,14 +15,14 @@ var cycle_length:float = 5.0
 var cycle_active:bool = true
 
 
-var map_limit = Vector2i(8,4)
+var map_limit = Vector2i(4,2)
 
 # Actually, choosing substation or a transformer allows the player to place it immediately and permanently so that it isnt too random for the player
 # Will do adaptive reward pool if i finish the game
 var reward_pool = {
 	"Entity_Type": {
-		"Wires": 0.6,
-		"Substation": 0.1,
+		"Wires": 0.0,
+		"Substation": 0.6,
 		"Transformer": 0.0
 	},
 	"Wires": {
@@ -82,7 +82,7 @@ func next_cycle():
 	#print("next cycle")
 	cycle_timer = cycle_length
 	cycle_active = true
-	if cycle % 10 == 0:
+	if cycle % 20 == 0:
 		spawn_sink()
 	create_demand()
 
@@ -147,16 +147,18 @@ func generate_choices():
 # Give to player the reward when choosing a choice
 func generate_rewards(dict:Dictionary):
 	choice_popup.hide()
-	GameState.game_state = GameState.NORMAL
 	match dict["entity_name"]:
 		"GridLines": 
 			GameState.wire_inventory[dict["type"]] += dict["amount"]
+			transition_state_normal()
 		"SubStation":
-			var new_powersource = PowerSource.new()
+			var new_powersource:PowerSource = GridManager.PowerSourceScene.instantiate()
+			GridManager.add_child(new_powersource)
+			new_powersource.hide()
 			new_powersource.set_tier(dict["tier"])
 			entity_reward_placement(new_powersource)
 		"Transformer":
-			var new_transformer = Transformer.new()
+			var new_transformer = 0
 			new_transformer.input_tier = dict["tiers"]["Input_Tier"]
 			new_transformer.output_tier = dict["tiers"]["Output_Tier"]
 			entity_reward_placement(new_transformer)
@@ -233,3 +235,7 @@ func create_demand():
 
 func game_over():
 	print("game_over")
+
+func transition_state_normal():
+	GameState.game_state = GameState.NORMAL
+	cycle_active = true

@@ -25,15 +25,16 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	# Creation only occurs when power is not on the power
-	if not GridManager.get_power(grid_position):
-		create_timer_remain -= delta
+	if is_placed:
+		if not GridManager.get_power(grid_position):
+			create_timer_remain -= delta
 
-	# If we have space, we generate power
-	if create_timer_remain <= 0:
-		create_timer_remain = create_timer_amount
-		var power:Power = GridManager.PowerScene.instantiate()
-		power.source = self
-		GridManager.add_entity(grid_position,power)
+		# If we have space, we generate power
+		if create_timer_remain <= 0:
+			create_timer_remain = create_timer_amount
+			var power:Power = GridManager.PowerScene.instantiate()
+			power.source = self
+			GridManager.add_entity(grid_position,power)
 
 func set_tier(value:int):
 	supply_tier = value
