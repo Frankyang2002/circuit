@@ -92,6 +92,7 @@ func next_phase():
 
 func generate_choices():
 	GameState.game_state = GameState.NOGRID
+	InputManager.is_dragging = false
 	var choices:Array[Dictionary] = [] as Array[Dictionary]
 	for choice in range(choice_amount):
 		# Get an entity type

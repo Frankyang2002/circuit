@@ -5,6 +5,20 @@ const BASE = GameState.BASE
 const BELOW = GameState.BELOW
 
 
+# Find the difference between prev grid position and current mouse position, and then 
+# Mini motorways uses a radius around the center of the grid to snap to
+var lines:Array[Line2D] = [] as Array[Line2D]
+var CARDINAL_DIRECTIONS = [
+	Vector2.RIGHT,
+	Vector2.UP,
+	Vector2.LEFT,
+	Vector2.DOWN,
+	Vector2(1, -1).normalized(),
+	Vector2(-1, -1).normalized(),
+	Vector2(-1, 1).normalized(),
+	Vector2(1, 1).normalized()
+]
+
 # NOTE: Adding paths is real time, removing is not real time and updates when we have a new cycle
 var curr_position:Vector3i
 var prev_position:Vector3i
@@ -13,15 +27,76 @@ var is_deleting = false
 var prev_entity:Entity= null
 var layer_view = BASE # We will have layer view based on what we are doing 
 var wire_path:Array[Wire] = [] # Used to remove wires that dragged onto non-available space
+var grid_start:Vector3i = Vector3i(0,0,0)
+
+func _ready() -> void:
+	position = Vector2(0,0)
+
 
 func _process(delta: float) -> void:
 	if is_dragging:
 		var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),0))
 		create_wire_path(entity)
+		if GameState.wire_inventory[layer_view] > 0:
+			draw_sheathed_line(curr_position)
+		if GameState.wire_inventory[layer_view] == 0:
+			clear_preview_lines()		
 	elif is_deleting:
 		manage_wire_deletion()
 	
+func draw_sheathed_line(from: Vector3i, radius := 40.0, core_color := Color("#00B7C2"), sheath_color := Color("#003C42")):
+	# Get direction from start to mouse and clamp to 8-way
+	clear_preview_lines()
+	var world_from = GridManager.grid_to_world(from)
+	var world_to = get_global_mouse_position()
+	var direction = get_closest_direction(world_from, world_to)
+	
+	# Vector from origin to mouse
+	var delta = world_to - world_from
+	# Project delta onto direction (dot product for length)
+	var projected_length = direction.dot(delta)
+	projected_length = clamp(projected_length, 0, 100)
 
+
+	var end = world_from + direction * projected_length
+
+	# Sheath
+	var sheath = Line2D.new()
+	sheath.width = 28
+	sheath.default_color = sheath_color
+	sheath.add_point(world_from)
+	sheath.add_point(end)
+	sheath.z_index = 0
+	lines.append(sheath)
+	add_child(sheath)
+
+	# Core
+	var core = Line2D.new()
+	core.width = 20
+	core.default_color = core_color
+	core.add_point(world_from)
+	core.add_point(end)
+	core.z_index =1
+	lines.append(core)
+	add_child(core)
+	
+func clear_preview_lines():
+	for line in lines:
+		if line: line.queue_free()
+	lines.clear()
+	
+func get_closest_direction(from: Vector2, to: Vector2) -> Vector2:
+	var direction = (to - from).normalized()
+	var best_dir = Vector2.ZERO
+	var best_dot = -INF
+
+	for dir in CARDINAL_DIRECTIONS:
+		var dot = dir.dot(direction)
+		if dot > best_dot:
+			best_dot = dot
+			best_dir = dir
+
+	return best_dir
 
 # Holding down only creates wire paths, that is the goal of the game which is logistics
 # NOTE: Only when dragging wire will this function continue to occur, this function only starts the draggin for transformers etc
@@ -32,6 +107,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 		
 			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				grid_start = GridManager.world_to_grid(get_global_mouse_position(),layer_view)
 				var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),layer_view))
 				create_wire_path(entity, layer_view)
 			
@@ -50,23 +126,23 @@ func _unhandled_input(event: InputEvent) -> void:
 				path_reassign_all()
 				
 		elif GameState.game_state == GameState.CHOOSING:
+			clear_preview_lines()
 			# Places the object on the grid chose
 			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed and GameState.chosen_entity:
 				# When choosin where to put a reward transformer or substation, directly adds if nothing, replaces wire if click over wire.
 				var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),0))
 				if entity == null:
 					GridManager.add_entity(GridManager.world_to_grid(get_global_mouse_position(),0),GameState.chosen_entity)
-					
-					
-				elif entity is not Wire:
+					GameManager.transition_state_normal()
+				elif entity is Wire:
 					var new_entity = GameState.chosen_entity
 					new_entity.input_entities = entity.input_entities
 					new_entity.output_entities = entity.output_entities
 					GameState.wire_inventory[BASE] += 1
 					GridManager.remove_entity(entity)
 					GridManager.add_entity(GridManager.world_to_grid(get_global_mouse_position(),0),new_entity)
+					GameManager.transition_state_normal()
 				
-				GameManager.transition_state_normal()
 		else:
 			return
 
@@ -76,6 +152,7 @@ func path_reassign_all():
 		power.assign_path()
 
 func release_drag():
+	clear_preview_lines()
 	if is_dragging:
 		# This is for rail placing
 		is_dragging = false
@@ -107,8 +184,6 @@ func create_wire_path(entity:Entity = null, layer_view:int = BASE):
 	var new_position:Vector3i = Vector3i(mouse_position.x,mouse_position.y,layer_view)
 	
 	# For the start of drag:
-	# Base view we can place wires wherever
-	# Other views the wires must be draged from a start to an end point to connect 2 spots as a route, t
 	if not is_dragging:
 		if GameState.wire_inventory[layer_view] <= 0:
 			print("no more wires")
@@ -131,16 +206,21 @@ func create_wire_path(entity:Entity = null, layer_view:int = BASE):
 				
 				wire_path.append(curr_wire)
 				prev_entity = curr_wire
-				
 		elif entity:
 			prev_entity = entity
 		else:
 			# Creates a wire and put at position
 			prev_entity = initiate_wire_placement(new_position)
-	elif curr_position != new_position and is_dragging:
+
+	elif curr_position != new_position and is_dragging and GridManager.grid_radius_check(get_global_mouse_position(),new_position):
 		# When we move to a new grid position
 		prev_position = curr_position
 		curr_position = new_position
+		
+		if (new_position - prev_position).length() >= 2:
+			is_dragging = false
+			return
+			
 		
 		# If drag to entity we connect them
 		if entity:

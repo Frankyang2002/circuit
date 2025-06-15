@@ -74,8 +74,6 @@ func _process(delta: float) -> void:
 			is_moving = true
 		
 		if is_moving:
-			if power_tier != 3:
-				print(target_position)
 			global_position = global_position.move_toward(target_position, power_speed * base_grid_speed * delta)
 
 

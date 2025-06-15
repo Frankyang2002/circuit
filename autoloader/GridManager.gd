@@ -14,7 +14,7 @@ var grid: Dictionary = {
 	# GridPosition 3d: {Infrastructure, Power, Intention}
 }
 # Intention deals with the case where 2 powers go into a place at the same time, it is the target tile that a power will go to next, if a power detects that they cannot target that place yet, they are congested
-
+var effective_radius = 16
 
 # ------- Ready --------
 func _ready() -> void:
@@ -172,7 +172,8 @@ func fit_image_to_grid(sprite:Sprite2D):
 	var scale_y = 64.0/ tex_size.y
 	sprite.scale = Vector2(scale_x,scale_y)
 
-
-
-
+# Checks if the position is within the effective radius of the grid position
+func grid_radius_check(position:Vector2, grid_position:Vector3i) -> bool:
+	var vector_displacement:Vector2 = grid_to_world(grid_position) - position
+	return vector_displacement.length() <= effective_radius
 	

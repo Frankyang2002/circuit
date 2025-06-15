@@ -10,6 +10,8 @@ var power_assigned:Dictionary = {
 	# Power:Patient amount
 }
 
+@onready var label = $Label
+
 var tier_textures = {
 	1: preload("res://assets/circle/circle_sink.png"),
 	2: preload("res://assets/triangle/triangle_sink.png"),
@@ -25,6 +27,7 @@ func _ready() -> void:
 	curr_demand = 0
 	patience_limit = 30
 	z_index = 2
+	label.text = str(0)
 
 func _process(delta: float) -> void:
 	if GameState.game_state == GameState.NORMAL:
@@ -38,11 +41,13 @@ func cycle_pass():
 
 func prepare_demand():
 	curr_demand += demand_amount
+	label.text = str(curr_demand)
 
 func recieve_power(power: Power):
 	power_assigned.erase(power)
 	curr_demand -= 1
 	GameManager.power_progression += 1
+	label.text = str(curr_demand)
 	
 func set_tier(value:int):
 	demand_tier = value

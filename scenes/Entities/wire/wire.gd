@@ -8,7 +8,7 @@ var power_storage:Power = null
 var path_buffer:Array[Power] = [] as Array[Power] # Path buffer makes it so that the path is only removed when the queued powers already pass through this wire
 var lines:Array[Line2D] = [] as Array[Line2D]
 
-@export var radius: float = 6.0
+@export var radius: float = 12.0
 @export var points: int = 32  # smoothness
 @export var stroke_colour: Color = Color("#003C42")
 @export var width: float = 4.0
@@ -33,7 +33,7 @@ func _ready():
 	add_child(polygon)
 
 	# Stroke
-	ring.width = 4
+	ring.width = width
 	ring.default_color = stroke_colour
 	ring.closed = true
 	for p in circle_points:
@@ -61,7 +61,7 @@ func draw_sheathed_line(from: Vector3i, to: Vector3i, core_color: Color = Color(
 	var start = Vector2(0,0)
 	var end = GridManager.grid_to_world(to) -  GridManager.grid_to_world(from)
 	var sheath = Line2D.new()
-	sheath.width = 16  # outer line (sheath)
+	sheath.width = 28  # outer line (sheath)
 	sheath.default_color = sheath_color
 	sheath.add_point(start)
 	sheath.add_point(end)
@@ -70,7 +70,7 @@ func draw_sheathed_line(from: Vector3i, to: Vector3i, core_color: Color = Color(
 	add_child(sheath)
 
 	var core = Line2D.new()
-	core.width = 8  # inner line (core)
+	core.width = 20  # inner line (core)
 	core.default_color = core_color
 	core.add_point(start)
 	core.add_point(end)
