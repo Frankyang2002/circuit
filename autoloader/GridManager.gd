@@ -157,6 +157,10 @@ func loop_check(start:Entity,end:Entity) -> bool:
 		# Keep going back
 		var next_entities = []
 		if curr_entity == end:
+			for path in previous_path:
+				var wire = GridManager.get_infrastructure(path)
+				if wire is Wire:
+					wire.loop_indication()
 			return true
 		elif curr_entity.input_entities:
 			queue.append_array(curr_entity.input_entities)
@@ -173,7 +177,7 @@ func fit_image_to_grid(sprite:Sprite2D):
 	sprite.scale = Vector2(scale_x,scale_y)
 
 # Checks if the position is within the effective radius of the grid position
-func grid_radius_check(position:Vector2, grid_position:Vector3i) -> bool:
+func grid_radius_check(position:Vector2, grid_position:Vector3i, radius:float = effective_radius) -> bool:
 	var vector_displacement:Vector2 = grid_to_world(grid_position) - position
-	return vector_displacement.length() <= effective_radius
+	return vector_displacement.length() <= radius
 	

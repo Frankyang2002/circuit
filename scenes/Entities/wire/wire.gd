@@ -7,6 +7,8 @@ class_name Wire
 var power_storage:Power = null
 var path_buffer:Array[Power] = [] as Array[Power] # Path buffer makes it so that the path is only removed when the queued powers already pass through this wire
 var lines:Array[Line2D] = [] as Array[Line2D]
+var polygon: Polygon2D
+var ring: Line2D
 
 @export var radius: float = 12.0
 @export var points: int = 32  # smoothness
@@ -16,8 +18,8 @@ var lines:Array[Line2D] = [] as Array[Line2D]
 func _ready():
 	z_index = 0
 	entity_sprite = null
-	var polygon = Polygon2D.new()
-	var ring = Line2D.new()
+	polygon = Polygon2D.new()
+	ring = Line2D.new()
 
 	var circle_points: Array[Vector2] = []
 	for i in points:
@@ -31,7 +33,6 @@ func _ready():
 	polygon.color = Color("#00B7C2")
 	polygon.z_index = 0
 	add_child(polygon)
-
 	# Stroke
 	ring.width = width
 	ring.default_color = stroke_colour
@@ -91,4 +92,48 @@ func update_connected_visuals():
 			entity.update_visuals()
 
 
+func loop_indication():
+	for line in lines:
+		if not line or not line.is_inside_tree():
+			continue
+
+		var tween := get_tree().create_tween()
+		var original_color = line.default_color
+
+		var flash_color = Color(
+			lerp(original_color.r, 1.0, 0.7),
+			lerp(original_color.g, 0.0, 0.7),
+			lerp(original_color.b, 0.0, 0.7),
+			original_color.a
+		)
+
+		tween.tween_property(line, "default_color", flash_color, 0.1)
+		tween.tween_property(line, "default_color", original_color, 0.3).set_delay(0.05)
+
+	# Also flash polygon fill
+	if polygon and polygon.is_inside_tree():
+		var p_tween := get_tree().create_tween()
+		var orig = polygon.color
+		var p_flash = Color(
+			lerp(orig.r, 1.0, 0.7),
+			lerp(orig.g, 0.0, 0.7),
+			lerp(orig.b, 0.0, 0.7),
+			orig.a
+		)
+		p_tween.tween_property(polygon, "color", p_flash, 0.1)
+		p_tween.tween_property(polygon, "color", orig, 0.3).set_delay(0.05)
+		
+	if not ring or not ring.is_inside_tree():
+		var tween := get_tree().create_tween()
+		var original_color = ring.default_color
+
+		var flash_color = Color(
+			lerp(original_color.r, 1.0, 0.7),
+			lerp(original_color.g, 0.0, 0.7),
+			lerp(original_color.b, 0.0, 0.7),
+			original_color.a
+		)
+
+		tween.tween_property(ring, "default_color", flash_color, 0.1)
+		tween.tween_property(ring, "default_color", original_color, 0.3).set_delay(0.05)
 	

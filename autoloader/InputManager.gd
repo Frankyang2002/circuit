@@ -5,6 +5,8 @@ const BASE = GameState.BASE
 const BELOW = GameState.BELOW
 
 
+# NOTE: Preview should have z index below actual wires
+
 # Find the difference between prev grid position and current mouse position, and then 
 # Mini motorways uses a radius around the center of the grid to snap to
 var lines:Array[Line2D] = [] as Array[Line2D]
@@ -19,7 +21,6 @@ var CARDINAL_DIRECTIONS = [
 	Vector2(1, 1).normalized()
 ]
 
-# NOTE: Adding paths is real time, removing is not real time and updates when we have a new cycle
 var curr_position:Vector3i
 var prev_position:Vector3i
 var is_dragging = false
@@ -27,17 +28,45 @@ var is_deleting = false
 var prev_entity:Entity= null
 var layer_view = BASE # We will have layer view based on what we are doing 
 var wire_path:Array[Wire] = [] # Used to remove wires that dragged onto non-available space
-var grid_start:Vector3i = Vector3i(0,0,0)
+var preview_circle: Polygon2D = null
+var preview_ring: Line2D = null
+
 
 func _ready() -> void:
-	position = Vector2(0,0)
+	position = Vector2(0, 0)
+	create_preview_circle()
 
+func create_preview_circle():
+	preview_circle = Polygon2D.new()
+	preview_ring = Line2D.new()
+	var radius = 12.0
+	var points = 32
+	var circle_points: Array[Vector2] = []
+	for i in points:
+		var angle = TAU * i / points
+		var p = Vector2(cos(angle), sin(angle)) * radius
+		circle_points.append(p)
 
+	preview_circle.polygon = circle_points
+	preview_circle.color = Color("#00B7C2")
+	preview_circle.z_index = 0
+	add_child(preview_circle)
+
+	preview_ring.width = 4.0
+	preview_ring.default_color = Color("#003C42")
+	preview_ring.closed = true
+	for p in circle_points:
+		preview_ring.add_point(p)
+	preview_ring.z_index = 1
+	add_child(preview_ring)
+	
 func _process(delta: float) -> void:
 	if is_dragging:
+		preview_circle.show()
+		preview_ring.show()
 		var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),0))
 		create_wire_path(entity)
-		if GameState.wire_inventory[layer_view] > 0:
+		if GameState.wire_inventory[layer_view] > 0 and not GridManager.grid_radius_check(get_global_mouse_position(),curr_position,16):
 			draw_sheathed_line(curr_position)
 		if GameState.wire_inventory[layer_view] == 0:
 			clear_preview_lines()		
@@ -59,7 +88,10 @@ func draw_sheathed_line(from: Vector3i, radius := 40.0, core_color := Color("#00
 
 
 	var end = world_from + direction * projected_length
-
+	preview_circle.global_position = end
+	preview_circle.z_index = 0
+	preview_ring.global_position = end
+	preview_ring.z_index = 1
 	# Sheath
 	var sheath = Line2D.new()
 	sheath.width = 28
@@ -76,7 +108,7 @@ func draw_sheathed_line(from: Vector3i, radius := 40.0, core_color := Color("#00
 	core.default_color = core_color
 	core.add_point(world_from)
 	core.add_point(end)
-	core.z_index =1
+	core.z_index = 1
 	lines.append(core)
 	add_child(core)
 	
@@ -103,11 +135,11 @@ func get_closest_direction(from: Vector2, to: Vector2) -> Vector2:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if GameState.game_state == GameState.NORMAL:
+			# Return if not in grid
 			if not GridManager.grid.has(GridManager.world_to_grid(get_global_mouse_position(),layer_view)):
 				return
 		
 			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-				grid_start = GridManager.world_to_grid(get_global_mouse_position(),layer_view)
 				var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),layer_view))
 				create_wire_path(entity, layer_view)
 			
@@ -153,6 +185,10 @@ func path_reassign_all():
 
 func release_drag():
 	clear_preview_lines()
+	if preview_circle:
+		preview_circle.hide()
+	if preview_ring:
+		preview_ring.hide()
 	if is_dragging:
 		# This is for rail placing
 		is_dragging = false
@@ -211,21 +247,18 @@ func create_wire_path(entity:Entity = null, layer_view:int = BASE):
 		else:
 			# Creates a wire and put at position
 			prev_entity = initiate_wire_placement(new_position)
-
-	elif curr_position != new_position and is_dragging and GridManager.grid_radius_check(get_global_mouse_position(),new_position):
+	# Activated if drag outside of current grid radius
+	elif curr_position != new_position and is_dragging and not GridManager.grid_radius_check(get_global_mouse_position(),curr_position,64):
 		# When we move to a new grid position
 		prev_position = curr_position
-		curr_position = new_position
-		
-		if (new_position - prev_position).length() >= 2:
-			is_dragging = false
-			return
-			
+		var grid_direction = cardinal_to_grid(get_closest_direction(GridManager.grid_to_world(curr_position),get_global_mouse_position()))
+		curr_position = prev_position + Vector3i(grid_direction.x,grid_direction.y,layer_view)
 		
 		# If drag to entity we connect them
+		entity = GridManager.get_infrastructure(curr_position)
 		if entity:
 			if GridManager.loop_check(prev_entity, entity):
-				print("loop detected")
+				is_dragging = false
 				return
 			elif layer_view != BASE:
 				# fail if loop is created or if we cross in other view, fail the pathmaking
@@ -298,3 +331,20 @@ func add_wire_section_to_path(wire:Wire):
 	for wire_output in wire.output_entities:
 		if wire_output not in wire_path and wire_output.grid_position.z == layer_view:
 			add_wire_section_to_path(wire_output)
+
+
+func cardinal_to_grid(dir: Vector2) -> Vector2i:
+	var x = 0
+	var y = 0
+
+	if dir.x > 0.382:  # cos(67.5°), to distinguish between diagonal and horizontal
+		x = 1
+	elif dir.x < -0.382:
+		x = -1
+
+	if dir.y > 0.382:
+		y = 1
+	elif dir.y < -0.382:
+		y = -1
+
+	return Vector2i(x, y)
