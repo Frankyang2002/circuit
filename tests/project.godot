@@ -8,3 +8,8 @@ config_version=5
 
 config/name="circuit-graph-tests"
 config/features=PackedStringArray("4.6")
+
+[autoload]
+
+GameState="*res://sim/stubs/game_state_stub.gd"
+GridManager="*res://sim/stubs/grid_manager_stub.gd"

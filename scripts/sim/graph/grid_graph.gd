@@ -8,6 +8,11 @@ const GridGraphEdge = preload("grid_graph_edge.gd")
 
 const NOT_FOUND_ID: int = -1
 
+enum SplitDirection {
+	BRANCH_OUT,
+	MERGE_IN,
+}
+
 var _nodes: Dictionary = {}
 var _edges: Dictionary = {}
 var _outgoing: Dictionary = {}
@@ -191,12 +196,103 @@ func is_reachable(from_node_id: int, to_node_id: int) -> bool:
 	return find_path_node_ids(from_node_id, to_node_id).size() > 0
 
 
+func get_nodes_reachable_from_generators(excluded_edge_ids: Array[int] = []) -> Dictionary:
+	var excluded: Dictionary = {}
+	for edge_id in excluded_edge_ids:
+		excluded[edge_id] = true
+
+	var reachable: Dictionary = {}
+	var queue: Array[int] = []
+	for node_id in get_all_node_ids():
+		var node = get_node(node_id)
+		if node == null:
+			continue
+		if node.get_kind() == GraphNodeKind.Kind.GENERATOR:
+			queue.append(node_id)
+			reachable[node_id] = true
+
+	while queue.size() > 0:
+		var current_id: int = queue.pop_front()
+		for edge_id in get_outgoing_edge_ids(current_id):
+			if excluded.has(edge_id):
+				continue
+			var edge = get_edge(edge_id)
+			if edge == null:
+				continue
+			var next_id: int = edge.get_to_node_id()
+			if reachable.has(next_id):
+				continue
+			reachable[next_id] = true
+			queue.append(next_id)
+	return reachable
+
+
+func get_nodes_can_reach_sinks(excluded_edge_ids: Array[int] = []) -> Dictionary:
+	var excluded: Dictionary = {}
+	for edge_id in excluded_edge_ids:
+		excluded[edge_id] = true
+
+	var can_reach: Dictionary = {}
+	var queue: Array[int] = []
+	for node_id in get_all_node_ids():
+		var node = get_node(node_id)
+		if node == null:
+			continue
+		if node.get_kind() == GraphNodeKind.Kind.SINK:
+			queue.append(node_id)
+			can_reach[node_id] = true
+
+	while queue.size() > 0:
+		var current_id: int = queue.pop_front()
+		for edge_id in get_incoming_edge_ids(current_id):
+			if excluded.has(edge_id):
+				continue
+			var edge = get_edge(edge_id)
+			if edge == null:
+				continue
+			var prev_id: int = edge.get_from_node_id()
+			if can_reach.has(prev_id):
+				continue
+			can_reach[prev_id] = true
+			queue.append(prev_id)
+	return can_reach
+
+
+func collect_orphan_edge_ids_after_removing(removed_edge_ids: Array[int]) -> Array[int]:
+	var excluded: Dictionary = {}
+	for edge_id in removed_edge_ids:
+		excluded[edge_id] = true
+
+	var to_remove: Array[int] = GraphOpResult.int_array_from(removed_edge_ids)
+	var seen: Dictionary = {}
+	for edge_id in to_remove:
+		seen[edge_id] = true
+
+	var from_generators := get_nodes_reachable_from_generators(removed_edge_ids)
+	var to_sinks := get_nodes_can_reach_sinks(removed_edge_ids)
+	for edge_id in get_all_edge_ids():
+		if seen.has(edge_id):
+			continue
+		var edge = get_edge(edge_id)
+		if edge == null:
+			continue
+		if (
+			not from_generators.has(edge.get_from_node_id())
+			or not to_sinks.has(edge.get_to_node_id())
+		):
+			to_remove.append(edge_id)
+			seen[edge_id] = true
+	return to_remove
+
+
 func find_path_node_ids(from_node_id: int, to_node_id: int) -> Array[int]:
 	if not _nodes.has(from_node_id) or not _nodes.has(to_node_id):
-		return []
+		var empty: Array[int] = []
+		return empty
 
 	if from_node_id == to_node_id:
-		return [from_node_id]
+		var self_path: Array[int] = [from_node_id]
+		return self_path
 
 	var queue: Array[int] = [from_node_id]
 	var parents: Dictionary = {from_node_id: NOT_FOUND_ID}
@@ -211,7 +307,8 @@ func find_path_node_ids(from_node_id: int, to_node_id: int) -> Array[int]:
 				return _reconstruct_node_path(parents, from_node_id, to_node_id)
 			queue.append(next_id)
 
-	return []
+	var empty: Array[int] = []
+	return empty
 
 
 func would_create_cycle(from_node_id: int, to_node_id: int) -> bool:
@@ -234,7 +331,7 @@ func get_cycle_if_edge_added(from_node_id: int, to_node_id: int) -> RefCounted:
 			GraphOpResult.Code.CYCLE_DETECTED,
 			"Self-loops are not allowed.",
 		)
-		self_loop.node_ids = [from_node_id, from_node_id]
+		GraphOpResult.set_node_ids(self_loop, [from_node_id, from_node_id])
 		return self_loop
 
 	if not would_create_cycle(from_node_id, to_node_id):
@@ -258,16 +355,13 @@ func get_cycle_if_edge_added(from_node_id: int, to_node_id: int) -> RefCounted:
 	if not found:
 		return GraphOpResult.success(GraphOpResult.Code.OK, "Edge would not create a cycle.")
 
-	var path_from_to_to_from: Array[int] = [to_node_id]
-	var walker: int = to_node_id
-	while walker != from_node_id:
-		walker = parents[walker]
-		path_from_to_to_from.append(walker)
+	var path_to_to_from := _reconstruct_node_path(parents, to_node_id, from_node_id)
+	if path_to_to_from.is_empty():
+		return GraphOpResult.success(GraphOpResult.Code.OK, "Edge would not create a cycle.")
 
-	var ring: Array[int] = [from_node_id]
-	for i in range(path_from_to_to_from.size()):
-		ring.append(path_from_to_to_from[i])
-	ring.append(from_node_id)
+	var ring: Array[int] = GraphOpResult.int_array_from(path_to_to_from)
+	if ring.is_empty() or ring[ring.size() - 1] != from_node_id:
+		ring.append(from_node_id)
 
 	var cycle_edge_ids: Array[int] = []
 	for i in range(ring.size() - 1):
@@ -279,8 +373,8 @@ func get_cycle_if_edge_added(from_node_id: int, to_node_id: int) -> RefCounted:
 		GraphOpResult.Code.CYCLE_DETECTED,
 		"Adding the edge would create a directed cycle.",
 	)
-	result.node_ids = ring
-	result.cycle_edge_ids = cycle_edge_ids
+	GraphOpResult.set_node_ids(result, ring)
+	GraphOpResult.set_cycle_edge_ids(result, cycle_edge_ids)
 	return result
 
 
@@ -386,8 +480,243 @@ func split_edge_at_cell(edge_id: int, cell: Vector3i) -> RefCounted:
 
 	var result := GraphOpResult.success(GraphOpResult.Code.OK, "Edge split.")
 	result.junction_id = junction_id
-	result.edge_ids = [edge_a_id, edge_b_id]
+	GraphOpResult.set_edge_ids(result, [edge_a_id, edge_b_id])
 	return result
+
+
+func validate_split_and_add_edge(
+	existing_edge_id: int,
+	split_cell: Vector3i,
+	direction: SplitDirection,
+	external_node_id: int,
+	new_edge_path: Array[Vector3i],
+) -> GraphOpResult:
+	return _evaluate_split_and_add(
+		existing_edge_id,
+		split_cell,
+		direction,
+		external_node_id,
+		new_edge_path,
+		false,
+	)
+
+
+func split_and_add_edge(
+	existing_edge_id: int,
+	split_cell: Vector3i,
+	direction: SplitDirection,
+	external_node_id: int,
+	new_edge_path: Array[Vector3i],
+) -> GraphOpResult:
+	return _evaluate_split_and_add(
+		existing_edge_id,
+		split_cell,
+		direction,
+		external_node_id,
+		new_edge_path,
+		true,
+	)
+
+
+func _evaluate_split_and_add(
+	existing_edge_id: int,
+	split_cell: Vector3i,
+	direction: SplitDirection,
+	external_node_id: int,
+	new_edge_path: Array[Vector3i],
+	commit: bool,
+) -> GraphOpResult:
+	var plan := _plan_edge_split(existing_edge_id, split_cell)
+	if not plan.get("ok", false):
+		return plan["result"]
+
+	var junction_id: int = plan["junction_id"]
+	var create_junction: bool = plan["create_junction"]
+	var path_a: Array[Vector3i] = plan["path_a"]
+	var path_b: Array[Vector3i] = plan["path_b"]
+	var from_node_id: int = plan["from_node_id"]
+	var to_node_id: int = plan["to_node_id"]
+
+	var new_from_id: int
+	var new_to_id: int
+	var pending_from := false
+	var pending_to := false
+	if direction == SplitDirection.BRANCH_OUT:
+		new_from_id = junction_id
+		new_to_id = external_node_id
+		pending_from = create_junction
+	elif direction == SplitDirection.MERGE_IN:
+		new_from_id = external_node_id
+		new_to_id = junction_id
+		pending_to = create_junction
+	else:
+		return GraphOpResult.failure(
+			GraphOpResult.Code.INVALID_PATH,
+			"Unknown split direction.",
+		)
+
+	var validation_a := _validate_edge_add(
+		from_node_id,
+		junction_id,
+		path_a,
+		existing_edge_id,
+		create_junction,
+		split_cell,
+		false,
+		Vector3i.ZERO,
+	)
+	if not validation_a.ok:
+		return validation_a
+
+	var validation_b := _validate_edge_add(
+		junction_id,
+		to_node_id,
+		path_b,
+		existing_edge_id,
+		false,
+		Vector3i.ZERO,
+		create_junction,
+		split_cell,
+	)
+	if not validation_b.ok:
+		return validation_b
+
+	var validation_new := _validate_edge_add(
+		new_from_id,
+		new_to_id,
+		_duplicate_path(new_edge_path),
+		existing_edge_id,
+		pending_to,
+		split_cell,
+		pending_from,
+		split_cell,
+	)
+	if not validation_new.ok:
+		return validation_new
+
+	var cycle_result := _validate_split_and_add_cycle(
+		direction,
+		create_junction,
+		junction_id,
+		from_node_id,
+		to_node_id,
+		external_node_id,
+	)
+	if not cycle_result.ok:
+		return cycle_result
+
+	if not commit:
+		return GraphOpResult.success(GraphOpResult.Code.OK, "Split-and-add edge is valid.")
+
+	var edge_a_id := _next_edge_id
+	var edge_b_id := _next_edge_id + 1
+	var new_edge_id := _next_edge_id + 2
+	_next_edge_id += 3
+
+	_remove_edge_internal(existing_edge_id)
+
+	if create_junction:
+		var junction := GridGraphNode.new(junction_id, GraphNodeKind.Kind.JUNCTION, split_cell)
+		_nodes[junction_id] = junction
+		_cell_to_node[split_cell] = junction_id
+		_outgoing[junction_id] = [] as Array[int]
+		_incoming[junction_id] = [] as Array[int]
+		_next_node_id += 1
+
+	_commit_edge(edge_a_id, from_node_id, junction_id, path_a)
+	_commit_edge(edge_b_id, junction_id, to_node_id, path_b)
+	_commit_edge(new_edge_id, new_from_id, new_to_id, _duplicate_path(new_edge_path))
+
+	var result := GraphOpResult.success(GraphOpResult.Code.OK, "Edge split and branch added.")
+	result.junction_id = junction_id
+	GraphOpResult.set_edge_ids(result, [edge_a_id, edge_b_id, new_edge_id])
+	result.edge_id = new_edge_id
+	return result
+
+
+func _validate_split_and_add_cycle(
+	direction: SplitDirection,
+	create_junction: bool,
+	junction_id: int,
+	from_node_id: int,
+	to_node_id: int,
+	external_node_id: int,
+) -> GraphOpResult:
+	if create_junction:
+		if direction == SplitDirection.BRANCH_OUT and is_reachable(external_node_id, from_node_id):
+			return GraphOpResult.failure(
+				GraphOpResult.Code.CYCLE_DETECTED,
+				"Branch would create a directed cycle.",
+			)
+		if direction == SplitDirection.MERGE_IN and is_reachable(to_node_id, external_node_id):
+			return GraphOpResult.failure(
+				GraphOpResult.Code.CYCLE_DETECTED,
+				"Merge would create a directed cycle.",
+			)
+		return GraphOpResult.success()
+
+	if direction == SplitDirection.BRANCH_OUT:
+		return get_cycle_if_edge_added(junction_id, external_node_id)
+	return get_cycle_if_edge_added(external_node_id, junction_id)
+
+
+func _plan_edge_split(edge_id: int, cell: Vector3i) -> Dictionary:
+	if not _edges.has(edge_id):
+		return {
+			"ok": false,
+			"result": GraphOpResult.failure(
+				GraphOpResult.Code.EDGE_NOT_FOUND,
+				"Edge %d was not found." % edge_id,
+			),
+		}
+
+	var edge = _edges[edge_id]
+	var path: Array[Vector3i] = edge.get_grid_path()
+	var split_index: int = _find_path_index(path, cell)
+	if split_index == NOT_FOUND_ID:
+		return {
+			"ok": false,
+			"result": GraphOpResult.failure(
+				GraphOpResult.Code.SPLIT_AT_UNKNOWN_CELL,
+				"Cell is not on the edge path.",
+			),
+		}
+
+	if split_index <= 0 or split_index >= path.size() - 1:
+		return {
+			"ok": false,
+			"result": GraphOpResult.failure(
+				GraphOpResult.Code.SPLIT_AT_ENDPOINT,
+				"Edge can only be split at interior wire cells.",
+			),
+		}
+
+	var junction_id := NOT_FOUND_ID
+	var create_junction := false
+	if _cell_to_node.has(cell):
+		var existing_node = _nodes[_cell_to_node[cell]]
+		if existing_node.get_kind() != GraphNodeKind.Kind.JUNCTION:
+			return {
+				"ok": false,
+				"result": GraphOpResult.failure(
+					GraphOpResult.Code.INVALID_SPLIT_NODE,
+					"Split cell is occupied by non-junction infrastructure.",
+				),
+			}
+		junction_id = existing_node.get_id()
+	else:
+		create_junction = true
+		junction_id = _next_node_id
+
+	return {
+		"ok": true,
+		"from_node_id": edge.get_from_node_id(),
+		"to_node_id": edge.get_to_node_id(),
+		"junction_id": junction_id,
+		"create_junction": create_junction,
+		"path_a": path.slice(0, split_index + 1),
+		"path_b": path.slice(split_index, path.size()),
+	}
 
 
 func validate_invariants() -> RefCounted:
@@ -563,7 +892,13 @@ func _validate_edge_add(
 		return conflict
 
 	if ignore_edge_id == NOT_FOUND_ID and would_create_cycle(from_node_id, to_node_id):
-		return get_cycle_if_edge_added(from_node_id, to_node_id)
+		var cycle_result = get_cycle_if_edge_added(from_node_id, to_node_id)
+		if cycle_result == null:
+			return GraphOpResult.failure(
+				GraphOpResult.Code.CYCLE_DETECTED,
+				"Adding the edge would create a directed cycle.",
+			)
+		return cycle_result
 
 	return GraphOpResult.success()
 
@@ -773,7 +1108,8 @@ func _reconstruct_node_path(
 	while current_id != from_node_id:
 		current_id = parents[current_id]
 		if current_id == NOT_FOUND_ID:
-			return []
+			var empty: Array[int] = []
+			return empty
 		path.append(current_id)
 	path.reverse()
 	return path

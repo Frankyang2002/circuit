@@ -2,19 +2,17 @@ extends Node
 
 
 # ------ Object Scenes ------- #
-# Grid management
 var PowerSourceScene = preload("res://scenes/Entities/PowerSource/PowerSource.tscn")
 var PowerScene = preload("res://scenes/Entities/power/power.tscn")
 var PowerSinkScene = preload("res://scenes/Entities/PowerSink/PowerSink.tscn")
 var WireScene = preload("res://scenes/Entities/wire/wire.tscn")
+const JunctionMarkerScript = preload("res://scenes/Entities/junction/junction_marker.gd")
 
 @export var cell_size := Vector2(64, 64)
-@export var draw_range := Vector2i(19,10)  # how many cells in each direction to draw
-var grid: Dictionary = {
-	# GridPosition 3d: {Infrastructure, Power, Intention}
-}
-# Intention deals with the case where 2 powers go into a place at the same time, it is the target tile that a power will go to next, if a power detects that they cannot target that place yet, they are congested
+@export var draw_range := Vector2i(19,10)
+var grid: Dictionary = {}
 var effective_radius = 16
+var _level_simulation = null
 
 # ------- Ready --------
 func _ready() -> void:
@@ -80,7 +78,17 @@ func add_entity(grid_position: Vector3i, entity:Entity):
 		GameState.powers.append(entity)
 	elif entity is Transformer:
 		GameState.transformers.append(entity)
-	
+
+	if _level_simulation != null and not (entity is Wire) and entity.get_script() != JunctionMarkerScript:
+		_level_simulation.register_infrastructure(entity)
+
+
+func register_level_simulation(simulation) -> void:
+	_level_simulation = simulation
+
+
+func get_level_simulation():
+	return _level_simulation
 
 # Adds intention to the grid, just a reference and does not need to be physically there
 # Moves intention if intention already exists

@@ -1,42 +1,42 @@
 extends Node2D
 
-const ABOVE = GameState.ABOVE
 const BASE = GameState.BASE
-const BELOW = GameState.BELOW
+const PlacementDraftScript = preload("res://scripts/sim/placement_draft.gd")
+const PlacementSnapScript = preload("res://scripts/sim/placement_snap.gd")
+const GraphOpResultScript = preload("res://scripts/sim/graph/graph_op_result.gd")
+const PlacementRejectionScript = preload("res://scripts/sim/placement_rejection.gd")
+const WirePathGeometryScript = preload("res://scripts/sim/wire_path_geometry.gd")
 
-
-# NOTE: Preview should have z index below actual wires
-
-# Find the difference between prev grid position and current mouse position, and then 
-# Mini motorways uses a radius around the center of the grid to snap to
-var lines:Array[Line2D] = [] as Array[Line2D]
+var lines: Array[Line2D] = [] as Array[Line2D]
+var preview_joints: Array[Node2D] = [] as Array[Node2D]
 var CARDINAL_DIRECTIONS = [
 	Vector2.RIGHT,
 	Vector2.UP,
 	Vector2.LEFT,
 	Vector2.DOWN,
-	Vector2(1, -1).normalized(),
-	Vector2(-1, -1).normalized(),
-	Vector2(-1, 1).normalized(),
-	Vector2(1, 1).normalized()
 ]
 
-var curr_position:Vector3i
-var prev_position:Vector3i
+var curr_position: Vector3i
+var prev_position: Vector3i
 var is_dragging = false
 var is_deleting = false
-var prev_entity:Entity= null
-var layer_view = BASE # We will have layer view based on what we are doing 
-var wire_path:Array[Wire] = [] # Used to remove wires that dragged onto non-available space
+var layer_view = BASE
 var preview_circle: Polygon2D = null
 var preview_ring: Line2D = null
+var _draft = null
+var _proposed_cycle_color := Color("#FF5A36")
+var _snap_highlight: Line2D = null
+var _snap_target_cell: Vector3i = Vector3i.ZERO
+var _snap_active := false
 
 
 func _ready() -> void:
 	position = Vector2(0, 0)
 	create_preview_circle()
+	_create_snap_highlight()
 
-func create_preview_circle():
+
+func create_preview_circle() -> void:
 	preview_circle = Polygon2D.new()
 	preview_ring = Line2D.new()
 	var radius = 12.0
@@ -59,292 +59,434 @@ func create_preview_circle():
 		preview_ring.add_point(p)
 	preview_ring.z_index = 1
 	add_child(preview_ring)
-	
-func _process(delta: float) -> void:
+
+
+func _create_snap_highlight() -> void:
+	_snap_highlight = Line2D.new()
+	_snap_highlight.width = 36.0
+	_snap_highlight.default_color = Color("#FFD45A")
+	_snap_highlight.closed = true
+	_snap_highlight.visible = false
+	_snap_highlight.z_index = 2
+	add_child(_snap_highlight)
+
+
+func _process(_delta: float) -> void:
+	layer_view = BASE
 	if is_dragging:
 		preview_circle.show()
 		preview_ring.show()
-		var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),0))
-		create_wire_path(entity)
-		if GameState.wire_inventory[layer_view] > 0 and not GridManager.grid_radius_check(get_global_mouse_position(),curr_position,16):
-			draw_sheathed_line(curr_position)
-		if GameState.wire_inventory[layer_view] == 0:
-			clear_preview_lines()		
+		extend_active_draft()
+		_update_drag_preview()
 	elif is_deleting:
 		manage_wire_deletion()
-	
-func draw_sheathed_line(from: Vector3i, radius := 40.0, core_color := Color("#00B7C2"), sheath_color := Color("#003C42")):
-	# Get direction from start to mouse and clamp to 8-way
+	else:
+		_clear_snap_highlight()
+
+
+func _get_sim():
+	return GridManager.get_level_simulation()
+
+
+func extend_active_draft() -> void:
+	if _draft == null or not _draft.is_active:
+		return
+
+	var sim = _get_sim()
+	if sim == null:
+		return
+
+	var mouse_world := get_global_mouse_position()
+	var snap: Dictionary = sim.placement.resolve_snap_target(mouse_world)
+	_update_snap_highlight(snap)
+
+	var target_cell: Vector3i = snap["cell"]
+	if not is_dragging:
+		return
+
+	if curr_position == target_cell:
+		return
+	if GridManager.grid_radius_check(mouse_world, curr_position, 64):
+		return
+
+	prev_position = curr_position
+	var step := PlacementSnapScript.dominant_cardinal_step(
+		GridManager.grid_to_world(curr_position),
+		GridManager.grid_to_world(target_cell),
+	)
+	if step == Vector2i.ZERO:
+		step = dominant_cardinal_step_world(
+			GridManager.grid_to_world(curr_position),
+			mouse_world,
+		)
+	if step == Vector2i.ZERO:
+		return
+
+	curr_position = prev_position + Vector3i(step.x, step.y, BASE)
+	sim.placement.extend_draft(_draft, curr_position)
+
+
+func dominant_cardinal_step_world(from_world: Vector2, to_world: Vector2) -> Vector2i:
+	var delta := to_world - from_world
+	if absf(delta.x) >= absf(delta.y):
+		if absf(delta.x) < 0.001:
+			return Vector2i.ZERO
+		return Vector2i(int(sign(delta.x)), 0)
+	if absf(delta.y) < 0.001:
+		return Vector2i.ZERO
+	return Vector2i(0, int(sign(delta.y)))
+
+
+func _update_drag_preview() -> void:
+	if _draft == null:
+		return
+	var sim = _get_sim()
+	if sim == null:
+		return
+
+	var snap: Dictionary = sim.placement.resolve_snap_target(get_global_mouse_position())
+	var endpoint: Vector3i = snap["cell"]
+	var preview_state: Dictionary = sim.placement.get_draft_preview_state(_draft, endpoint)
+	var blocked: bool = preview_state.get("blocked_by_inventory", false)
+	var core_color := Color("#00B7C2")
+	var sheath_color := Color("#003C42")
+	if blocked:
+		core_color = Color("#FF5A36")
+		sheath_color = Color("#7A2200")
+	draw_draft_preview(
+		preview_state["path_cells"],
+		preview_state["proposed_endpoint"],
+		snap["snapped"] and not blocked,
+		core_color,
+		sheath_color,
+		preview_state.get("blocked_endpoint", Vector3i.ZERO),
+		blocked,
+	)
+
+
+func draw_draft_preview(
+	path_cells: Array[Vector3i],
+	proposed_endpoint: Vector3i = Vector3i.ZERO,
+	endpoint_snapped: bool = false,
+	core_color := Color("#00B7C2"),
+	sheath_color := Color("#003C42"),
+	blocked_endpoint: Vector3i = Vector3i.ZERO,
+	show_blocked_endpoint: bool = false,
+) -> void:
 	clear_preview_lines()
-	var world_from = GridManager.grid_to_world(from)
-	var world_to = get_global_mouse_position()
-	var direction = get_closest_direction(world_from, world_to)
-	
-	# Vector from origin to mouse
-	var delta = world_to - world_from
-	# Project delta onto direction (dot product for length)
-	var projected_length = direction.dot(delta)
-	projected_length = clamp(projected_length, 0, 100)
+	var full_path: Array[Vector3i] = WirePathGeometryScript.build_ordered_path(
+		path_cells,
+		proposed_endpoint,
+		proposed_endpoint != Vector3i.ZERO,
+	)
+	var geometry: Dictionary = WirePathGeometryScript.derive(full_path)
+	for segment in geometry["segments"]:
+		_draw_preview_segment(segment["from"], segment["to"], core_color, sheath_color)
+
+	for joint_cell in geometry["wire_joint_cells"]:
+		_draw_preview_joint(joint_cell, core_color, sheath_color)
+
+	if not full_path.is_empty():
+		var end_world := GridManager.grid_to_world(full_path[full_path.size() - 1])
+		preview_circle.global_position = end_world
+		preview_ring.global_position = end_world
+		if endpoint_snapped:
+			preview_circle.color = Color("#FFD45A")
+			preview_ring.default_color = Color("#7A5A00")
+		else:
+			preview_circle.color = core_color
+			preview_ring.default_color = sheath_color
+
+	if show_blocked_endpoint and blocked_endpoint != Vector3i.ZERO:
+		var blocked_world := GridManager.grid_to_world(blocked_endpoint)
+		_draw_preview_joint(blocked_endpoint, Color("#FF5A36"), Color("#7A2200"))
+		preview_circle.global_position = blocked_world
+		preview_ring.global_position = blocked_world
+		preview_circle.color = Color("#FF5A36")
+		preview_ring.default_color = Color("#7A2200")
 
 
-	var end = world_from + direction * projected_length
-	preview_circle.global_position = end
-	preview_circle.z_index = 0
-	preview_ring.global_position = end
-	preview_ring.z_index = 1
-	# Sheath
+func _draw_preview_joint(cell: Vector3i, core_color: Color, sheath_color: Color) -> void:
+	var world := GridManager.grid_to_world(cell)
+	var holder := Node2D.new()
+	holder.global_position = world
+	holder.z_index = 2
+
+	var polygon := Polygon2D.new()
+	polygon.polygon = WirePathGeometryScript.make_joint_points()
+	polygon.color = core_color
+	polygon.z_index = 0
+	holder.add_child(polygon)
+
+	var ring := Line2D.new()
+	ring.width = WirePathGeometryScript.JOINT_STROKE_WIDTH
+	ring.default_color = sheath_color
+	ring.closed = true
+	for point in WirePathGeometryScript.make_joint_points():
+		ring.add_point(point)
+	ring.z_index = 1
+	holder.add_child(ring)
+
+	preview_joints.append(holder)
+	add_child(holder)
+
+
+func _draw_preview_segment(
+	from_cell: Vector3i,
+	to_cell: Vector3i,
+	core_color: Color,
+	sheath_color: Color,
+) -> void:
+	var world_from := GridManager.grid_to_world(from_cell)
+	var world_to := GridManager.grid_to_world(to_cell)
+
 	var sheath = Line2D.new()
-	sheath.width = 28
+	sheath.width = WirePathGeometryScript.SHEATH_WIDTH
 	sheath.default_color = sheath_color
 	sheath.add_point(world_from)
-	sheath.add_point(end)
+	sheath.add_point(world_to)
 	sheath.z_index = 0
 	lines.append(sheath)
 	add_child(sheath)
 
-	# Core
 	var core = Line2D.new()
-	core.width = 20
+	core.width = WirePathGeometryScript.CORE_WIDTH
 	core.default_color = core_color
 	core.add_point(world_from)
-	core.add_point(end)
+	core.add_point(world_to)
 	core.z_index = 1
 	lines.append(core)
 	add_child(core)
-	
-func clear_preview_lines():
+
+
+func clear_preview_lines() -> void:
 	for line in lines:
-		if line: line.queue_free()
+		if line:
+			line.queue_free()
 	lines.clear()
-	
-func get_closest_direction(from: Vector2, to: Vector2) -> Vector2:
-	var direction = (to - from).normalized()
-	var best_dir = Vector2.ZERO
-	var best_dot = -INF
+	for joint in preview_joints:
+		if joint:
+			joint.queue_free()
+	preview_joints.clear()
 
-	for dir in CARDINAL_DIRECTIONS:
-		var dot = dir.dot(direction)
-		if dot > best_dot:
-			best_dot = dot
-			best_dir = dir
 
-	return best_dir
+func _update_snap_highlight(snap: Dictionary) -> void:
+	if not is_dragging:
+		_clear_snap_highlight()
+		return
+	if not snap.get("snapped", false):
+		_clear_snap_highlight()
+		return
 
-# Holding down only creates wire paths, that is the goal of the game which is logistics
-# NOTE: Only when dragging wire will this function continue to occur, this function only starts the draggin for transformers etc
+	_snap_active = true
+	_snap_target_cell = snap["cell"]
+	var center := GridManager.grid_to_world(_snap_target_cell)
+	var radius := 28.0
+	_snap_highlight.clear_points()
+	for i in range(32):
+		var angle := TAU * i / 32.0
+		_snap_highlight.add_point(center + Vector2(cos(angle), sin(angle)) * radius)
+	_snap_highlight.visible = true
+
+
+func _clear_snap_highlight() -> void:
+	_snap_active = false
+	_snap_target_cell = Vector3i.ZERO
+	if _snap_highlight:
+		_snap_highlight.visible = false
+		_snap_highlight.clear_points()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if GameState.game_state == GameState.NORMAL:
-			# Return if not in grid
-			if not GridManager.grid.has(GridManager.world_to_grid(get_global_mouse_position(),layer_view)):
-				return
-		
 			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-				var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),layer_view))
-				create_wire_path(entity, layer_view)
-			
+				start_wire_drag()
 			elif event.button_index == MOUSE_BUTTON_LEFT and event.is_released():
 				release_drag()
-				path_reassign_all()
-
-
 			elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 				is_deleting = true
 				manage_wire_deletion()
-				
-	
 			elif event.button_index == MOUSE_BUTTON_RIGHT and event.is_released():
 				is_deleting = false
-				path_reassign_all()
-				
 		elif GameState.game_state == GameState.CHOOSING:
 			clear_preview_lines()
-			# Places the object on the grid chose
 			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed and GameState.chosen_entity:
-				# When choosin where to put a reward transformer or substation, directly adds if nothing, replaces wire if click over wire.
-				var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),0))
+				var entity: Entity = GridManager.get_infrastructure(
+					GridManager.world_to_grid(get_global_mouse_position(), BASE)
+				)
 				if entity == null:
-					GridManager.add_entity(GridManager.world_to_grid(get_global_mouse_position(),0),GameState.chosen_entity)
+					GridManager.add_entity(
+						GridManager.world_to_grid(get_global_mouse_position(), BASE),
+						GameState.chosen_entity,
+					)
 					GameManager.transition_state_normal()
 				elif entity is Wire:
 					var new_entity = GameState.chosen_entity
-					new_entity.input_entities = entity.input_entities
-					new_entity.output_entities = entity.output_entities
-					GameState.wire_inventory[BASE] += 1
 					GridManager.remove_entity(entity)
-					GridManager.add_entity(GridManager.world_to_grid(get_global_mouse_position(),0),new_entity)
+					GridManager.add_entity(
+						GridManager.world_to_grid(get_global_mouse_position(), BASE),
+						GameState.chosen_entity,
+					)
 					GameManager.transition_state_normal()
-				
-		else:
-			return
 
-func path_reassign_all():
-	GameState.distance_calculation()
-	for power in GameState.powers:
-		power.assign_path()
 
-func release_drag():
-	clear_preview_lines()
+func start_wire_drag() -> void:
+	var sim = _get_sim()
+	if sim == null:
+		return
+	if GameState.wire_inventory[BASE] <= 0:
+		return
+
+	var snap: Dictionary = sim.placement.resolve_snap_target(get_global_mouse_position())
+	var cell: Vector3i = snap["cell"]
+	if not GridManager.grid.has(cell):
+		return
+
+	_draft = sim.placement.begin_draft(cell)
+	if not _draft.is_active:
+		_show_invalid_start_feedback(cell)
+		return
+
+	is_dragging = true
+	curr_position = _draft.start_cell
+	prev_position = _draft.start_cell
+	_update_drag_preview()
+
+
+func _show_invalid_start_feedback(cell: Vector3i) -> void:
+	var entity: Entity = GridManager.get_infrastructure(cell)
+	if entity != null and entity.has_method("loop_indication"):
+		entity.loop_indication()
+	preview_circle.global_position = GridManager.grid_to_world(cell)
+	preview_circle.color = Color("#FF5A36")
+	preview_circle.show()
+	preview_ring.show()
+	preview_ring.default_color = Color("#7A2200")
+
+
+func release_drag() -> void:
+	_clear_snap_highlight()
 	if preview_circle:
 		preview_circle.hide()
 	if preview_ring:
 		preview_ring.hide()
-	if is_dragging:
-		# This is for rail placing
-		is_dragging = false
-		# If we are using alternate wires we remove them if we do not have an output
-		if layer_view != BASE:
-			var base_entity:Entity = GridManager.get_entity(GridManager.world_to_grid(get_global_mouse_position(),BASE))
-			if not base_entity or base_entity is PowerSource:
-				remove_wire_path()
-			else:
-				wire_path = []
-					
-func manage_wire_deletion():
-	var entity:Entity = GridManager.get_infrastructure(GridManager.world_to_grid(get_global_mouse_position(),layer_view))
-	if layer_view != BASE and entity is Wire:
-		add_wire_section_to_path(entity)
-		remove_wire_path()
-	elif entity is Wire:
-		wire_path = []
-		wire_path.append(entity)
-		remove_wire_path()
-
-# NOTE: Make sure that we indicate that underground wires cannot have multiple outputs or inputs, only one input and output
-func create_wire_path(entity:Entity = null, layer_view:int = BASE):
-	if GameState.game_state != GameState.NORMAL:
-		return
-	
-	var mouse_position = GridManager.world_to_grid(get_global_mouse_position())
-	# New position is in grid view
-	var new_position:Vector3i = Vector3i(mouse_position.x,mouse_position.y,layer_view)
-	
-	# For the start of drag:
 	if not is_dragging:
-		if GameState.wire_inventory[layer_view] <= 0:
-			print("no more wires")
-			return
-		is_dragging = true
-		if entity and layer_view != BASE:
-			# We cannot connect and cross things in non base view
-			return
-		elif layer_view != BASE:
-			# Need requirement we have a thing below, for non base wires they  must connect a start to an end
-			var base_entity = GridManager.get_infrastructure(Vector3i(mouse_position.x,mouse_position.y,0))
-			if entity:
-				# Creates a wire and put at position
-				var curr_wire = initiate_wire_placement(new_position)
-				base_entity.output_entities = curr_wire
-				curr_wire.input_entities = base_entity
-				if base_entity is Wire:
-					base_entity.update_visuals()
-				curr_wire.update_visuals()
-				
-				wire_path.append(curr_wire)
-				prev_entity = curr_wire
-		elif entity:
-			prev_entity = entity
-		else:
-			# Creates a wire and put at position
-			prev_entity = initiate_wire_placement(new_position)
-	# Activated if drag outside of current grid radius
-	elif curr_position != new_position and is_dragging and not GridManager.grid_radius_check(get_global_mouse_position(),curr_position,64):
-		# When we move to a new grid position
-		prev_position = curr_position
-		var grid_direction = cardinal_to_grid(get_closest_direction(GridManager.grid_to_world(curr_position),get_global_mouse_position()))
-		curr_position = prev_position + Vector3i(grid_direction.x,grid_direction.y,layer_view)
-		
-		# If drag to entity we connect them
-		entity = GridManager.get_infrastructure(curr_position)
-		if entity:
-			if GridManager.loop_check(prev_entity, entity):
-				is_dragging = false
-				return
-			elif layer_view != BASE:
-				# fail if loop is created or if we cross in other view, fail the pathmaking
-				remove_wire_path()
-			else:
-				entity.input_entities.append(prev_entity)
-				prev_entity.output_entities.append(entity)
-				if prev_entity is Wire:
-					prev_entity.update_visuals()
-				prev_entity = entity 
-		else:
-			if GameState.wire_inventory[layer_view] <= 0:
-				print("no more wires")
-				return
-			# Create wire, put wire in 
-			var curr_wire = get_wire(layer_view)
-			GridManager.add_entity(curr_position,curr_wire)
-			curr_wire.input_entities.append(prev_entity)
-			prev_entity.output_entities.append(curr_wire)
-			if prev_entity is Wire:
-				prev_entity.update_visuals()
-			curr_wire.update_visuals()
-				
-			wire_path.append(curr_wire)
-			prev_entity = curr_wire
+		clear_preview_lines()
+		return
+	is_dragging = false
 
-func initiate_wire_placement(new_position: Vector3i) -> Wire:
-	curr_position = new_position
-	prev_position = new_position
-	var curr_wire = get_wire(layer_view)
-	GridManager.add_entity(curr_position,curr_wire)
-	prev_entity = curr_wire
-	return curr_wire
+	var sim = _get_sim()
+	if sim == null:
+		clear_preview_lines()
+		_draft = null
+		return
 
-# To be more efficient we only create wires when needed, and reuse when not
-func get_wire(type:int) -> Wire:
-	GameState.wire_inventory[type] -= 1
-	return GridManager.WireScene.instantiate()
+	if _draft == null or not _draft.is_active:
+		_log_release_rejection(_inactive_draft_result(_draft), 0)
+		clear_preview_lines()
+		_draft = null
+		return
 
-# Loops 
-func remove_wire_path():
-	for wire in wire_path:
-		for entity in wire.input_entities:
-			entity.output_entities.erase(wire)
-			if entity is Wire:
-				entity.update_visuals()
-				print("deleting")
-		for entity in wire.output_entities:
-			entity.input_entities.erase(wire)
-			if entity is Wire:
-				entity.update_visuals()
-				print("deleting")
-		wire.input_entities = []
-		wire.output_entities = []
-		wire.update_visuals()
-		GridManager.remove_entity(wire)
-		GridManager.remove_child(wire)
-		for child in wire.get_children():
-			child.queue_free()
-		wire.queue_free()
-		GameState.wire_inventory[wire.grid_position.z] += 1
-	wire_path = []
+	var snap: Dictionary = sim.placement.resolve_snap_target(get_global_mouse_position())
+	var endpoint: Vector3i = snap["cell"]
+	if not _draft.draft_cells.is_empty():
+		var last_cell: Vector3i = _draft.draft_cells[_draft.draft_cells.size() - 1]
+		if PlacementDraftScript.is_cardinal_adjacent(last_cell, endpoint):
+			sim.placement.extend_draft(_draft, endpoint)
+			curr_position = endpoint
 
-func add_wire_section_to_path(wire:Wire):
-	wire_path.append(wire)
-	for wire_input in wire.input_entities:
-		if wire_input not in wire_path and wire_input.grid_position.z == layer_view:
-			add_wire_section_to_path(wire_input)
+	var path_length: int = _draft.get_ordered_path().size()
+	var preview = sim.placement.preview_commit(_draft)
+	if preview == null:
+		_log_release_rejection(
+			GraphOpResultScript.failure(
+				GraphOpResultScript.Code.INVALID_PATH,
+				"Preview returned no result.",
+			),
+			path_length,
+		)
+		draw_draft_preview(_draft.get_ordered_path(), endpoint, snap["snapped"], _proposed_cycle_color, Color("#7A2200"))
+		_draft = null
+		clear_preview_lines()
+		return
+	if not preview.ok:
+		_log_release_rejection(preview, path_length)
+		draw_draft_preview(_draft.get_ordered_path(), endpoint, snap["snapped"], _proposed_cycle_color, Color("#7A2200"))
+		_show_cycle_feedback(preview)
+		_draft = null
+		clear_preview_lines()
+		return
 
-	for wire_output in wire.output_entities:
-		if wire_output not in wire_path and wire_output.grid_position.z == layer_view:
-			add_wire_section_to_path(wire_output)
+	var result = sim.placement.commit_draft(_draft)
+	if result == null or not result.ok:
+		var failure = result
+		if failure == null:
+			failure = GraphOpResultScript.failure(
+				GraphOpResultScript.Code.INVALID_PATH,
+				"Commit returned no result.",
+			)
+		_log_release_rejection(failure, path_length)
+		draw_draft_preview(_draft.get_ordered_path(), endpoint, snap["snapped"], _proposed_cycle_color, Color("#7A2200"))
+		_show_cycle_feedback(failure)
+	clear_preview_lines()
+	_draft = null
 
 
-func cardinal_to_grid(dir: Vector2) -> Vector2i:
-	var x = 0
-	var y = 0
+func _inactive_draft_result(draft):
+	if draft != null and draft.reject_code != GraphOpResultScript.Code.OK:
+		return GraphOpResultScript.failure(draft.reject_code, draft.reject_reason)
+	return GraphOpResultScript.failure(
+		GraphOpResultScript.Code.INCOMPLETE_DRAFT,
+		"No active draft.",
+	)
 
-	if dir.x > 0.382:  # cos(67.5°), to distinguish between diagonal and horizontal
-		x = 1
-	elif dir.x < -0.382:
-		x = -1
 
-	if dir.y > 0.382:
-		y = 1
-	elif dir.y < -0.382:
-		y = -1
+func _log_release_rejection(result, path_length: int) -> void:
+	if result == null:
+		PlacementRejectionScript.log_rejection(null, path_length)
+		return
+	var sim = _get_sim()
+	if sim != null and sim.placement != null:
+		sim.placement.last_rejection_code = result.code
+		sim.placement.last_draft_state = "rejected"
+	PlacementRejectionScript.log_rejection(result, path_length)
 
-	return Vector2i(x, y)
+
+func _show_cycle_feedback(result) -> void:
+	if result == null:
+		return
+	for edge_id in result.cycle_edge_ids:
+		sim_highlight_edge(edge_id)
+
+
+func sim_highlight_edge(edge_id: int) -> void:
+	var sim = _get_sim()
+	if sim == null:
+		return
+	sim.placement.highlight_logical_edge(edge_id)
+
+
+func manage_wire_deletion() -> void:
+	var sim = _get_sim()
+	if sim == null:
+		return
+	var mouse_world: Vector2 = get_global_mouse_position()
+	var selection: Dictionary = sim.placement.resolve_delete_selection(mouse_world)
+	var edge_id: int = selection.get("edge_id", -1)
+	if edge_id == -1:
+		var failure = GraphOpResultScript.failure(
+			GraphOpResultScript.Code.EDGE_NOT_FOUND,
+			"No logical edge at the selected position.",
+		)
+		PlacementRejectionScript.log_delete_failure(
+			selection.get("cell", Vector3i.ZERO),
+			edge_id,
+			false,
+			false,
+			failure,
+		)
+		return
+	sim.placement.highlight_deletion_preview_selection(selection)
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		sim.placement.delete_connection_selection(selection)

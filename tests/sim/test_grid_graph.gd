@@ -2,6 +2,8 @@ extends RefCounted
 
 var _failures: int = 0
 var _tests_run: int = 0
+var _tests_started: int = 0
+var _tests_completed: int = 0
 
 var GraphNodeKind
 var GridGraph
@@ -9,28 +11,36 @@ var GraphOpResult
 var GridGraphEdge
 
 
-func run_all() -> int:
+func run_all() -> Dictionary:
 	_load_graph_scripts()
 	if GridGraph == null:
 		push_error("GridGraph failed to load; aborting tests.")
-		return 1
+		return {"failures": 1, "tests_started": 1, "tests_completed": 0}
 	_failures = 0
 	_tests_run = 0
+	_tests_started = 0
+	_tests_completed = 0
 
-	_run_node_lifecycle_tests()
-	_run_port_tests()
-	_run_path_validation_tests()
-	_run_cycle_tests()
-	_run_parallel_edge_tests()
-	_run_reachability_tests()
-	_run_split_tests()
-	_run_immutability_tests()
-	_run_id_clear_tests()
-	_run_query_tests()
-	_run_invariant_tests()
+	_run_case(Callable(self, "_run_node_lifecycle_tests"))
+	_run_case(Callable(self, "_run_port_tests"))
+	_run_case(Callable(self, "_run_path_validation_tests"))
+	_run_case(Callable(self, "_run_cycle_tests"))
+	_run_case(Callable(self, "_run_parallel_edge_tests"))
+	_run_case(Callable(self, "_run_reachability_tests"))
+	_run_case(Callable(self, "_run_split_tests"))
+	_run_case(Callable(self, "_run_immutability_tests"))
+	_run_case(Callable(self, "_run_id_clear_tests"))
+	_run_case(Callable(self, "_run_query_tests"))
+	_run_case(Callable(self, "_run_invariant_tests"))
+	_run_case(Callable(self, "_run_stage1_regression_tests"))
+	_run_case(Callable(self, "_run_split_and_add_tests"))
 
 	print("Ran %d tests. Failures: %d." % [_tests_run, _failures])
-	return _failures
+	return {
+		"failures": _failures,
+		"tests_started": _tests_started,
+		"tests_completed": _tests_completed,
+	}
 
 
 func _load_graph_scripts() -> void:
@@ -468,6 +478,119 @@ func _run_invariant_tests() -> void:
 	_assert_true(invariant_result.ok, "validate_invariants on valid graph: %s" % invariant_result.message)
 
 
+	_assert_true(invariant_result.ok, "validate_invariants on valid graph: %s" % invariant_result.message)
+
+
+func _run_stage1_regression_tests() -> void:
+	var graph = _graph()
+	var junction_a = graph.add_node(GraphNodeKind.Kind.JUNCTION, Vector3i(0, 0, 0))
+	var junction_b = graph.add_node(GraphNodeKind.Kind.JUNCTION, Vector3i(2, 0, 0))
+	var junction_c = graph.add_node(GraphNodeKind.Kind.JUNCTION, Vector3i(4, 0, 0))
+	graph.add_edge(
+		junction_a.node_id,
+		junction_b.node_id,
+		_path([Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0)]),
+	)
+	graph.add_edge(
+		junction_b.node_id,
+		junction_c.node_id,
+		_path([Vector3i(2, 0, 0), Vector3i(3, 0, 0), Vector3i(4, 0, 0)]),
+	)
+
+	var reverse = graph.add_edge(
+		junction_c.node_id,
+		junction_a.node_id,
+		_path([Vector3i(4, 0, 0), Vector3i(4, 1, 0), Vector3i(3, 1, 0), Vector3i(2, 1, 0), Vector3i(1, 1, 0), Vector3i(0, 1, 0), Vector3i(0, 0, 0)]),
+	)
+	_assert_result_not_null(reverse, "R1 reverse add returns result")
+	_assert_false(reverse.ok, "R1 reverse edge rejected")
+	_assert_eq(reverse.code, GraphOpResult.Code.CYCLE_DETECTED, "R1 cycle code")
+
+	var cycle_info = graph.get_cycle_if_edge_added(junction_c.node_id, junction_a.node_id)
+	_assert_result_not_null(cycle_info, "R2 cycle info returns result")
+	_assert_false(cycle_info.ok, "R2 cycle info not ok")
+	_assert_true(cycle_info.cycle_edge_ids.size() >= 2, "R2 cycle edge ids populated")
+
+	var graph_b = _graph()
+	var generator = graph_b.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
+	var sink = graph_b.add_node(GraphNodeKind.Kind.SINK, Vector3i(4, 0, 0))
+	var edge = graph_b.add_edge(
+		generator.node_id,
+		sink.node_id,
+		_path([Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0), Vector3i(3, 0, 0), Vector3i(4, 0, 0)]),
+	)
+	var split = graph_b.split_edge_at_cell(edge.edge_id, Vector3i(2, 0, 0))
+	_assert_result_not_null(split, "R3 split returns result")
+	_assert_true(split.ok, "R3 split succeeds")
+	_assert_eq(split.edge_ids.size(), 2, "R3 split edge ids typed")
+
+
+func _run_split_and_add_tests() -> void:
+	var graph = _graph()
+	var generator = graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
+	var sink = graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(6, 0, 0))
+	var branch_sink = graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(3, 2, 0))
+	var trunk = graph.add_edge(
+		generator.node_id,
+		sink.node_id,
+		_path([
+			Vector3i(0, 0, 0),
+			Vector3i(1, 0, 0),
+			Vector3i(2, 0, 0),
+			Vector3i(3, 0, 0),
+			Vector3i(4, 0, 0),
+			Vector3i(5, 0, 0),
+			Vector3i(6, 0, 0),
+		]),
+	)
+	var branch_path = _path([Vector3i(3, 0, 0), Vector3i(3, 1, 0), Vector3i(3, 2, 0)])
+	var validate = graph.validate_split_and_add_edge(
+		trunk.edge_id,
+		Vector3i(3, 0, 0),
+		GridGraph.SplitDirection.BRANCH_OUT,
+		branch_sink.node_id,
+		branch_path,
+	)
+	_assert_true(validate.ok, "S1 validate branch out")
+
+	var before_edges = graph.get_all_edge_ids().size()
+	var commit = graph.split_and_add_edge(
+		trunk.edge_id,
+		Vector3i(3, 0, 0),
+		GridGraph.SplitDirection.BRANCH_OUT,
+		branch_sink.node_id,
+		branch_path,
+	)
+	_assert_true(commit.ok, "S1 split and add branch")
+	_assert_eq(graph.get_all_edge_ids().size(), before_edges + 2, "S1 edge count after split and add")
+	_assert_true(graph.validate_invariants().ok, "S1 invariants after split and add")
+
+	var graph_b = _graph()
+	var g = graph_b.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
+	var s = graph_b.add_node(GraphNodeKind.Kind.SINK, Vector3i(4, 0, 0))
+	var edge = graph_b.add_edge(
+		g.node_id,
+		s.node_id,
+		_path([Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0), Vector3i(3, 0, 0), Vector3i(4, 0, 0)]),
+	)
+	var inv_before = graph_b.get_all_edge_ids().size()
+	var failed = graph_b.split_and_add_edge(
+		edge.edge_id,
+		Vector3i(9, 9, 0),
+		GridGraph.SplitDirection.BRANCH_OUT,
+		s.node_id,
+		_path([Vector3i(9, 9, 0), Vector3i(9, 10, 0), Vector3i(4, 0, 0)]),
+	)
+	_assert_false(failed.ok, "S2 failed split and add rejected")
+	_assert_eq(graph_b.get_all_edge_ids().size(), inv_before, "S2 graph unchanged on failed split and add")
+
+
+func _run_case(method: Callable) -> void:
+	_tests_started += 1
+	method.call()
+	_tests_completed += 1
+
+
 func _path(cells: Array) -> Array[Vector3i]:
 	var path: Array[Vector3i] = []
 	for cell in cells:
@@ -508,3 +631,11 @@ func _assert_null(value, test_name: String) -> void:
 
 func _assert_not_null(value, test_name: String) -> void:
 	_assert_true(value != null, test_name)
+
+
+func _assert_result_not_null(value, test_name: String) -> void:
+	_tests_run += 1
+	if value != null:
+		return
+	_failures += 1
+	push_error("FAIL: %s (result was null)" % test_name)

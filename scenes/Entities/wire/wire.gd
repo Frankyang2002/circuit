@@ -5,19 +5,27 @@ class_name Wire
 # Accepted tiers will also be that, so we dont care about this
 
 var power_storage:Power = null
-var path_buffer:Array[Power] = [] as Array[Power] # Path buffer makes it so that the path is only removed when the queued powers already pass through this wire
+var path_buffer:Array[Power] = [] as Array[Power]
 var lines:Array[Line2D] = [] as Array[Line2D]
 var polygon: Polygon2D
 var ring: Line2D
+var _path_prev: Vector3i = Vector3i.ZERO
+var _path_next: Vector3i = Vector3i.ZERO
+var _has_path_context: bool = false
+
+const WirePathGeometry = preload("res://scripts/sim/wire_path_geometry.gd")
 
 @export var radius: float = 12.0
-@export var points: int = 32  # smoothness
+@export var points: int = 32
 @export var stroke_colour: Color = Color("#003C42")
 @export var width: float = 4.0
 
 func _ready():
 	z_index = 0
 	entity_sprite = null
+	radius = WirePathGeometry.JOINT_RADIUS
+	points = WirePathGeometry.JOINT_POINTS
+	width = WirePathGeometry.JOINT_STROKE_WIDTH
 	polygon = Polygon2D.new()
 	ring = Line2D.new()
 
@@ -31,7 +39,7 @@ func _ready():
 	# Fill
 	polygon.polygon = circle_points
 	polygon.color = Color("#00B7C2")
-	polygon.z_index = 0
+	polygon.z_index = 1
 	add_child(polygon)
 	# Stroke
 	ring.width = width
@@ -40,42 +48,75 @@ func _ready():
 	for p in circle_points:
 		ring.add_point(p)
 	add_child(ring)
-	ring.z_index = 1
+	ring.z_index = 2
 	
 func update_visuals():
 	for line in lines:
-		# Note: Do not remove lines inside this loop because it would ruin the iteration
 		self.remove_child(line)
 		line.queue_free()
 	lines = []
-	
+
+	if _has_path_context:
+		if _path_prev != grid_position:
+			_draw_local_segment_toward(_path_prev)
+		if _path_next != grid_position:
+			draw_sheathed_line(grid_position, _path_next)
+		return
+
 	for entity in input_entities:
-		draw_sheathed_line(grid_position,entity.grid_position)
-	
+		draw_sheathed_line(grid_position, entity.grid_position)
+
 	for entity in output_entities:
-		draw_sheathed_line(grid_position,entity.grid_position)
+		draw_sheathed_line(grid_position, entity.grid_position)
+
+
+func set_path_context(prev_cell: Vector3i, next_cell: Vector3i) -> void:
+	_path_prev = prev_cell
+	_path_next = next_cell
+	_has_path_context = true
 	
 	
+
+
+func _draw_local_segment_toward(toward: Vector3i, core_color: Color = Color("#00B7C2"), sheath_color: Color = Color("#003C42")) -> void:
+	var end := GridManager.grid_to_world(toward) - GridManager.grid_to_world(grid_position)
+	var sheath = Line2D.new()
+	sheath.width = WirePathGeometry.SHEATH_WIDTH
+	sheath.default_color = sheath_color
+	sheath.add_point(Vector2.ZERO)
+	sheath.add_point(end)
+	sheath.z_index = 2
+	lines.append(sheath)
+	add_child(sheath)
+
+	var core = Line2D.new()
+	core.width = WirePathGeometry.CORE_WIDTH
+	core.default_color = core_color
+	core.add_point(Vector2.ZERO)
+	core.add_point(end)
+	core.z_index = 3
+	lines.append(core)
+	add_child(core)
 
 
 func draw_sheathed_line(from: Vector3i, to: Vector3i, core_color: Color = Color("#00B7C2"), sheath_color: Color = Color("#003C42")):
 	var start = Vector2(0,0)
 	var end = GridManager.grid_to_world(to) -  GridManager.grid_to_world(from)
 	var sheath = Line2D.new()
-	sheath.width = 28  # outer line (sheath)
+	sheath.width = WirePathGeometry.SHEATH_WIDTH  # outer line (sheath)
 	sheath.default_color = sheath_color
 	sheath.add_point(start)
 	sheath.add_point(end)
-	sheath.z_index = 0
+	sheath.z_index = 2
 	lines.append(sheath)
 	add_child(sheath)
 
 	var core = Line2D.new()
-	core.width = 20  # inner line (core)
+	core.width = WirePathGeometry.CORE_WIDTH  # inner line (core)
 	core.default_color = core_color
 	core.add_point(start)
 	core.add_point(end)
-	core.z_index = 1
+	core.z_index = 3
 	lines.append(core)
 	add_child(core)
 	
