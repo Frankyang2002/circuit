@@ -2,6 +2,7 @@ extends Node2D
 class_name EdgeDirectConnector
 
 const WirePathGeometry = preload("wire_path_geometry.gd")
+const VisualLayers = preload("../visual/visual_layers.gd")
 
 var graph_edge_id: int = -1
 var _from_cell: Vector3i = Vector3i.ZERO
@@ -21,6 +22,7 @@ func configure(
 	_to_cell = to_cell
 	if grid_to_world.is_valid():
 		_grid_to_world = grid_to_world
+	VisualLayers.apply_wire_root(self)
 	if is_inside_tree():
 		update_visuals()
 	else:
@@ -28,7 +30,7 @@ func configure(
 
 
 func _ready() -> void:
-	z_index = 6
+	VisualLayers.apply_wire_root(self)
 	if _from_cell != Vector3i.ZERO or _to_cell != Vector3i.ZERO:
 		update_visuals()
 
@@ -76,7 +78,7 @@ func _add_sheathed_segment(
 	sheath.default_color = sheath_color
 	sheath.add_point(start)
 	sheath.add_point(end)
-	sheath.z_index = 2
+	VisualLayers.apply_wire_child(sheath, VisualLayers.WIRE_LINE_SHEATH)
 	lines.append(sheath)
 	add_child(sheath)
 
@@ -85,6 +87,6 @@ func _add_sheathed_segment(
 	core.default_color = core_color
 	core.add_point(start)
 	core.add_point(end)
-	core.z_index = 3
+	VisualLayers.apply_wire_child(core, VisualLayers.WIRE_LINE_CORE)
 	lines.append(core)
 	add_child(core)

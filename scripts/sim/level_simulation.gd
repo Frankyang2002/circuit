@@ -5,18 +5,289 @@ const GridGraph = preload("graph/grid_graph.gd")
 const GridGraphBinding = preload("grid_graph_binding.gd")
 const PlacementController = preload("placement_controller.gd")
 const GraphNodeKind = preload("graph/graph_node_kind.gd")
+const SinkSystem = preload("sink/sink_system.gd")
+const GeneratorRegistry = preload("generator/generator_registry.gd")
+const GeneratorSystem = preload("generator/generator_system.gd")
+const DemandDispatcher = preload("dispatch/demand_dispatcher.gd")
+const PacketSystem = preload("packet/packet_system.gd")
+const EnergyTier = preload("energy/energy_tier.gd")
+const RouteTopologyMigrator = preload("route/route_topology_migrator.gd")
+const TopologyChangeRecord = preload("topology/topology_change_record.gd")
+const EdgeSplitMigration = preload("topology/edge_split_migration.gd")
+const CommittedRoute = preload("route/committed_route.gd")
+const TransformerRegistry = preload("transformer/transformer_registry.gd")
+const TransformerSystem = preload("transformer/transformer_system.gd")
+const ProgressionSystem = preload("../progression/progression_system.gd")
+const ProgressionDefaults = preload("../progression/progression_defaults.gd")
 
 var graph: GridGraph
 var binding: GridGraphBinding
 var placement: PlacementController
+var sinks: SinkSystem
+var generators: GeneratorRegistry
+var generator_system: GeneratorSystem
+var dispatcher: DemandDispatcher
+var packet_system: PacketSystem
+var transformers: TransformerRegistry
+var transformer_system: TransformerSystem
+var progression_system: ProgressionSystem
 
 
 func _ready() -> void:
 	graph = GridGraph.new()
 	binding = GridGraphBinding.new()
 	placement = PlacementController.new(self)
+	sinks = SinkSystem.new()
+	sinks.name = "SinkSystem"
+	add_child(sinks)
+	generators = GeneratorRegistry.new()
+	generator_system = GeneratorSystem.new()
+	generator_system.name = "GeneratorSystem"
+	add_child(generator_system)
+	dispatcher = DemandDispatcher.new()
+	dispatcher.name = "DemandDispatcher"
+	add_child(dispatcher)
+	packet_system = PacketSystem.new()
+	packet_system.name = "PacketSystem"
+	add_child(packet_system)
+	transformers = TransformerRegistry.new()
+	transformer_system = TransformerSystem.new()
+	transformer_system.name = "TransformerSystem"
+	add_child(transformer_system)
+	progression_system = ProgressionSystem.new()
+	progression_system.name = "ProgressionSystem"
+	add_child(progression_system)
+	generator_system.configure(self)
+	dispatcher.configure(self)
+	packet_system.configure(self)
+	transformer_system.configure(self)
+	progression_system.configure(self, ProgressionDefaults.build_default_library())
+	sinks.sink_failed.connect(_on_sink_failed)
+	sinks.delivery_completed.connect(progression_system.on_delivery_completed)
 	GridManager.register_level_simulation(self)
 	_register_existing_infrastructure()
+
+
+func _process(delta: float) -> void:
+	if not _simulation_should_run():
+		return
+	sinks.advance(delta)
+	dispatcher.advance(delta)
+	generator_system.advance(delta)
+	transformer_system.advance(delta)
+	packet_system.advance(delta)
+
+
+func validate_topology_split(graph_result) -> bool:
+	if graph_result == null or graph_result.topology_change == null:
+		return true
+	var change_record = graph_result.topology_change
+	if not (change_record is TopologyChangeRecord) or not change_record.has_split_migrations():
+		return true
+	var routes_snapshot: Dictionary = dispatcher.get_committed_routes_snapshot()
+	var replacements: Dictionary = {}
+	for migration in change_record.split_migrations:
+		var split: EdgeSplitMigration = migration as EdgeSplitMigration
+		if split == null:
+			return false
+		var split_replacements: Dictionary = RouteTopologyMigrator.build_split_replacements(
+			graph,
+			routes_snapshot,
+			split,
+			true,
+		)
+		if split_replacements.is_empty() and _routes_use_split_edge(routes_snapshot, split):
+			return false
+		for route_id_key in split_replacements.keys():
+			replacements[int(route_id_key)] = split_replacements[route_id_key]
+	for migration in change_record.split_migrations:
+		var split: EdgeSplitMigration = migration as EdgeSplitMigration
+		if split == null:
+			return false
+		if not packet_system.preview_edge_split_migration(split, replacements):
+			return false
+	return true
+
+
+func notify_topology_changed(graph_result = null) -> void:
+	if graph_result != null:
+		apply_topology_change(graph_result)
+		return
+	_finalize_topology_notifications()
+
+
+func apply_topology_change(graph_result) -> bool:
+	if graph_result == null:
+		_finalize_topology_notifications()
+		return true
+	var change_record = graph_result.topology_change if graph_result != null else null
+	if change_record == null or not (change_record is TopologyChangeRecord):
+		_finalize_topology_notifications()
+		return true
+	if not change_record.has_split_migrations():
+		_finalize_topology_notifications()
+		return true
+
+	var routes_snapshot: Dictionary = dispatcher.get_committed_routes_snapshot()
+	var replacements: Dictionary = {}
+	for migration in change_record.split_migrations:
+		var split: EdgeSplitMigration = migration as EdgeSplitMigration
+		if split == null:
+			return false
+		var split_replacements: Dictionary = RouteTopologyMigrator.build_split_replacements(
+			graph,
+			routes_snapshot,
+			split,
+			false,
+		)
+		if split_replacements.is_empty() and _routes_use_split_edge(routes_snapshot, split):
+			return false
+		for route_id_key in split_replacements.keys():
+			replacements[int(route_id_key)] = split_replacements[route_id_key]
+
+	for migration in change_record.split_migrations:
+		var split: EdgeSplitMigration = migration as EdgeSplitMigration
+		if split == null:
+			return false
+		if not packet_system.preview_edge_split_migration(split, replacements):
+			return false
+
+	dispatcher.apply_route_replacements(replacements)
+	for migration in change_record.split_migrations:
+		var split: EdgeSplitMigration = migration as EdgeSplitMigration
+		if split == null:
+			return false
+		if not packet_system.apply_edge_split_migration(split, replacements):
+			return false
+
+	_finalize_topology_notifications()
+	return true
+
+
+func _routes_use_split_edge(routes_snapshot: Dictionary, split: EdgeSplitMigration) -> bool:
+	for route_id_key in routes_snapshot.keys():
+		var route: CommittedRoute = routes_snapshot[int(route_id_key)]
+		if route != null and route.depends_on_edge(split.original_edge_id):
+			return true
+	return false
+
+
+func _finalize_topology_notifications() -> void:
+	if packet_system != null:
+		packet_system.on_topology_changed()
+	if transformer_system != null:
+		transformer_system.on_topology_changed()
+	if dispatcher != null:
+		dispatcher.mark_topology_dirty()
+
+
+func notify_topology_changed_legacy() -> void:
+	_finalize_topology_notifications()
+
+
+func notify_generators_changed() -> void:
+	if dispatcher != null:
+		dispatcher.mark_generators_dirty()
+
+
+func set_simulation_paused(paused: bool, _reason: String = "") -> void:
+	if sinks != null:
+		sinks.paused = paused
+	if dispatcher != null:
+		dispatcher.paused = paused
+	if generator_system != null:
+		generator_system.paused = paused
+	if transformer_system != null:
+		transformer_system.paused = paused
+	if packet_system != null:
+		packet_system.paused = paused
+
+
+func restore_simulation_pause_snapshot(snapshot) -> void:
+	if snapshot == null:
+		return
+	if sinks != null:
+		sinks.paused = snapshot.sink_paused
+	if dispatcher != null:
+		dispatcher.paused = snapshot.dispatcher_paused
+	if generator_system != null:
+		generator_system.paused = snapshot.generator_paused
+	if transformer_system != null:
+		transformer_system.paused = snapshot.transformer_paused
+	if packet_system != null:
+		packet_system.paused = snapshot.packet_paused
+
+
+func _simulation_should_run() -> bool:
+	if sinks.paused:
+		return false
+	if GameState == null:
+		return true
+	return GameState.game_state == GameState.NORMAL
+
+
+func register_infrastructure(entity: Entity) -> void:
+	if entity == null:
+		return
+
+	var kind = _kind_for_entity(entity)
+	if kind == null:
+		return
+
+	if binding.has_entity(entity):
+		var existing_node_id: int = binding.get_node_id(entity)
+		_bind_entity_proxy(entity, existing_node_id)
+		if kind == GraphNodeKind.Kind.SINK and existing_node_id > 0:
+			_register_sink_entity(existing_node_id, entity)
+		elif kind == GraphNodeKind.Kind.GENERATOR and existing_node_id > 0:
+			_register_generator_entity(existing_node_id, entity)
+		elif kind == GraphNodeKind.Kind.TRANSFORMER and existing_node_id > 0:
+			_register_transformer_entity(existing_node_id, entity)
+		return
+
+	var existing = graph.get_node_at_cell(entity.grid_position)
+	var node_id: int = -1
+	if existing != null:
+		node_id = existing.get_id()
+		binding.bind_node(node_id, entity)
+	else:
+		var result = graph.add_node(kind, entity.grid_position)
+		if not result.ok:
+			return
+		node_id = result.node_id
+		binding.bind_node(node_id, entity)
+		notify_topology_changed()
+
+	if kind == GraphNodeKind.Kind.SINK and node_id > 0:
+		_register_sink_entity(node_id, entity)
+	elif kind == GraphNodeKind.Kind.GENERATOR and node_id > 0:
+		_register_generator_entity(node_id, entity)
+	elif kind == GraphNodeKind.Kind.TRANSFORMER and node_id > 0:
+		_register_transformer_entity(node_id, entity)
+
+	_bind_entity_proxy(entity, node_id)
+
+
+func unregister_infrastructure(entity: Entity) -> void:
+	if entity == null:
+		return
+	var node_id: int = binding.get_node_id(entity)
+	if node_id <= 0:
+		return
+	if graph.has_node(node_id):
+		var node = graph.get_node(node_id)
+		if node != null:
+			if node.get_kind() == GraphNodeKind.Kind.SINK:
+				sinks.unregister_sink(node_id)
+			elif node.get_kind() == GraphNodeKind.Kind.GENERATOR:
+				_handle_generator_unavailable(node_id, "generator_unregistered")
+				generators.unregister_generator(node_id)
+				notify_generators_changed()
+			elif node.get_kind() == GraphNodeKind.Kind.TRANSFORMER:
+				_handle_transformer_unavailable(node_id, "transformer_unregistered")
+				transformers.unregister_transformer(node_id)
+				notify_transformers_changed()
+	binding.unbind_node(node_id)
 
 
 func _register_existing_infrastructure() -> void:
@@ -26,22 +297,78 @@ func _register_existing_infrastructure() -> void:
 			register_infrastructure(entity)
 
 
-func register_infrastructure(entity: Entity) -> void:
-	if entity == null or binding.has_entity(entity):
+func _bind_entity_proxy(entity: Entity, node_id: int) -> void:
+	if entity == null or node_id <= 0:
 		return
-
-	var kind = _kind_for_entity(entity)
-	if kind == null:
+	if not entity.has_method("bind_simulation_proxy"):
 		return
+	entity.bind_simulation_proxy(self, node_id)
 
-	var existing = graph.get_node_at_cell(entity.grid_position)
-	if existing != null:
-		binding.bind_node(existing.get_id(), entity)
+
+func _register_sink_entity(node_id: int, entity: Entity) -> void:
+	var tier: int = 1
+	if entity is PowerSink:
+		tier = maxi(1, entity.demand_tier)
+	sinks.register_sink(node_id, tier)
+
+
+func _register_transformer_entity(node_id: int, entity: Entity) -> void:
+	var input_tier: int = 1
+	var output_tier: int = 2
+	if entity is Transformer:
+		input_tier = entity.input_tier
+		output_tier = entity.output_tier
+	transformers.register_transformer(node_id, input_tier, output_tier)
+	transformer_system.on_transformer_registered(node_id)
+	notify_transformers_changed()
+
+
+func notify_transformers_changed() -> void:
+	if dispatcher != null:
+		dispatcher.mark_transformers_dirty()
+
+
+func _handle_transformer_unavailable(node_id: int, reason: String) -> void:
+	if transformer_system == null:
 		return
+	var cancelled_packets: Array[int] = transformer_system.cancel_jobs_for_transformer(node_id, reason)
+	if packet_system != null:
+		for packet_id in cancelled_packets:
+			packet_system.destroy_packet(packet_id, reason)
+	if dispatcher != null:
+		dispatcher.mark_transformers_dirty()
 
-	var result = graph.add_node(kind, entity.grid_position)
-	if result.ok:
-		binding.bind_node(result.node_id, entity)
+
+func _register_generator_entity(node_id: int, entity: Entity) -> void:
+	var slot_count: int = 1
+	if entity is PowerSource:
+		slot_count = maxi(1, entity.production_slot_count)
+	generators.register_generator(node_id, EnergyTier.all_tiers(), true, slot_count)
+	generator_system.on_generator_registered(node_id, slot_count)
+	notify_generators_changed()
+
+
+func on_generator_disabled(node_id: int) -> void:
+	generators.set_enabled(node_id, false)
+	_handle_generator_unavailable(node_id, "generator_disabled")
+	notify_generators_changed()
+
+
+func _handle_generator_unavailable(node_id: int, reason: String) -> void:
+	if generator_system == null or dispatcher == null:
+		return
+	var affected_request_ids: Array[int] = []
+	if reason == "generator_unregistered":
+		affected_request_ids = generator_system.on_generator_unregistered(node_id)
+	else:
+		affected_request_ids = generator_system.on_generator_disabled(node_id)
+	for request_id in affected_request_ids:
+		dispatcher.release_committed_request(request_id, reason)
+
+
+func _on_sink_failed(_sink_node_id: int, _request_id: int) -> void:
+	if GameManager != null:
+		GameManager.game_over()
 
 
 func _kind_for_entity(entity: Entity):

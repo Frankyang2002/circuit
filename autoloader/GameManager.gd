@@ -6,6 +6,8 @@ const BASE = GameState.BASE
 const BELOW = GameState.BELOW
 
 
+var legacy_progression_enabled: bool = false
+
 var power_progression:int = 0
 var power_checkpoints = [2, 5, 20, 100, 200]
 
@@ -67,16 +69,25 @@ func _ready() -> void:
 
 # Timer for each cycle
 func _process(delta: float) -> void:
+	if not legacy_progression_enabled:
+		if cycle_active:
+			_process_cycle_timer(delta)
+		return
 	if GameState.game_state == GameState.NORMAL:
 		if power_progression in power_checkpoints:
 			next_phase()
 			power_checkpoints.erase(power_progression)
-		
-		if cycle_active:
-			cycle_timer -= delta
-			if cycle_timer <= 0.0:
-				cycle_active = false
-				next_cycle()
+	if cycle_active:
+		_process_cycle_timer(delta)
+
+
+func _process_cycle_timer(delta: float) -> void:
+	if GameState.game_state != GameState.NORMAL:
+		return
+	cycle_timer -= delta
+	if cycle_timer <= 0.0:
+		cycle_active = false
+		next_cycle()
 
 func next_cycle():
 	#print("next cycle")
@@ -84,9 +95,10 @@ func next_cycle():
 	cycle_active = true
 	if cycle % 20 == 0:
 		spawn_sink()
-	create_demand()
 
 func next_phase():
+	if not legacy_progression_enabled:
+		return
 	cycle_active = false
 	generate_choices()
 
@@ -213,9 +225,9 @@ func spawn_sink():
 		sink_tier = choice_from_pool(spawn_prob_dict["full_prob"])
 	
 	var power_sink:PowerSink = GridManager.PowerSinkScene.instantiate()
+	power_sink.set_tier(sink_tier)
 	while not place_sink(power_sink):
 		continue
-	power_sink.set_tier(sink_tier)
 	
 func place_sink(sink:PowerSink):
 	var sink_position:Vector3i = Vector3i(randi_range(-map_limit.x,map_limit.x),randi_range(-map_limit.y,map_limit.y),0)
@@ -226,13 +238,9 @@ func place_sink(sink:PowerSink):
 	return true
 
 
-# At the cycle we make sure we prepare the demand of the sinks, we need to make sure the power goes to the sink
-func create_demand():
-	for sink in GameState.sinks:
-		sink.cycle_pass()
-	
-	for power in GameState.powers:
-		power.assign_path()
+# Legacy demand path disabled in Stage 3. Sink lifecycle is owned by LevelSimulation.sinks.
+func create_demand() -> void:
+	pass
 
 func game_over():
 	print("game_over")

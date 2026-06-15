@@ -43,6 +43,7 @@ var cycle_edge_ids: Array[int] = []
 var grid_path: Array[Vector3i] = []
 var conflict_cell: Vector3i = Vector3i.ZERO
 var has_conflict_cell: bool = false
+var topology_change = null
 
 
 static func success(

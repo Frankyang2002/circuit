@@ -9,6 +9,23 @@ const BRANCH_DELETE_SUITE := preload("res://sim/test_placement_branch_delete.gd"
 const INVENTORY_SUITE := preload("res://sim/test_placement_inventory.gd")
 const ORPHAN_SUITE := preload("res://sim/test_placement_orphan_prune.gd")
 const DIRECT_CONNECTOR_SUITE := preload("res://sim/test_placement_direct_connector.gd")
+const SINK_SUITE := preload("res://sim/test_sink_system.gd")
+const DISPATCH_SUITE := preload("res://sim/test_demand_dispatcher.gd")
+const GENERATOR_SUITE := preload("res://sim/test_generator_system.gd")
+const PACKET_SUITE := preload("res://sim/test_packet_system.gd")
+const VISUAL_SUITE := preload("res://sim/test_visual_layers.gd")
+const MERGE_SUITE := preload("res://sim/test_merge_arbitration.gd")
+const CONGESTION_SUITE := preload("res://sim/test_congestion_metrics.gd")
+const SINK_ANIM_SUITE := preload("res://sim/test_sink_delivery_animation.gd")
+const TOPOLOGY_SUITE := preload("res://sim/test_topology_preservation.gd")
+const TRANSFORMER_ROUTING_SUITE := preload("res://sim/test_transformer_routing.gd")
+const TRANSFORMER_SYSTEM_SUITE := preload("res://sim/test_transformer_system.gd")
+const TRANSFORMER_INTEGRATION_SUITE := preload("res://sim/test_transformer_integration.gd")
+const PROGRESSION_CONFIG_SUITE := preload("res://sim/test_progression_config.gd")
+const PROGRESSION_SYSTEM_SUITE := preload("res://sim/test_progression_system.gd")
+const PROGRESSION_PAUSE_SUITE := preload("res://sim/test_progression_pause.gd")
+const PROGRESSION_BAR_MATH_SUITE := preload("res://sim/test_progression_bar_math.gd")
+const PROGRESSION_INTEGRATION_SUITE := preload("res://sim/test_progression_integration.gd")
 
 
 func _init() -> void:
@@ -60,6 +77,91 @@ func _init() -> void:
 	failures += int(direct_connector_result.get("failures", direct_connector_result))
 	tests_started += int(direct_connector_result.get("tests_started", 0))
 	tests_completed += int(direct_connector_result.get("tests_completed", 0))
+
+	var sink_result := SINK_SUITE.new().run_all()
+	failures += int(sink_result.get("failures", sink_result))
+	tests_started += int(sink_result.get("tests_started", 0))
+	tests_completed += int(sink_result.get("tests_completed", 0))
+
+	var dispatch_result := DISPATCH_SUITE.new().run_all()
+	failures += int(dispatch_result.get("failures", dispatch_result))
+	tests_started += int(dispatch_result.get("tests_started", 0))
+	tests_completed += int(dispatch_result.get("tests_completed", 0))
+
+	var generator_result := GENERATOR_SUITE.new().run_all()
+	failures += int(generator_result.get("failures", generator_result))
+	tests_started += int(generator_result.get("tests_started", 0))
+	tests_completed += int(generator_result.get("tests_completed", 0))
+
+	var packet_result := PACKET_SUITE.new().run_all()
+	failures += int(packet_result.get("failures", packet_result))
+	tests_started += int(packet_result.get("tests_started", 0))
+	tests_completed += int(packet_result.get("tests_completed", 0))
+
+	var visual_result := VISUAL_SUITE.new().run_all()
+	failures += int(visual_result.get("failures", visual_result))
+	tests_started += int(visual_result.get("tests_started", 0))
+	tests_completed += int(visual_result.get("tests_completed", 0))
+
+	var merge_result := MERGE_SUITE.new().run_all()
+	failures += int(merge_result.get("failures", merge_result))
+	tests_started += int(merge_result.get("tests_started", 0))
+	tests_completed += int(merge_result.get("tests_completed", 0))
+
+	var congestion_result := CONGESTION_SUITE.new().run_all()
+	failures += int(congestion_result.get("failures", congestion_result))
+	tests_started += int(congestion_result.get("tests_started", 0))
+	tests_completed += int(congestion_result.get("tests_completed", 0))
+
+	var sink_anim_result := SINK_ANIM_SUITE.new().run_all()
+	failures += int(sink_anim_result.get("failures", sink_anim_result))
+	tests_started += int(sink_anim_result.get("tests_started", 0))
+	tests_completed += int(sink_anim_result.get("tests_completed", 0))
+
+	var topology_result := TOPOLOGY_SUITE.new().run_all()
+	failures += int(topology_result.get("failures", topology_result))
+	tests_started += int(topology_result.get("tests_started", 0))
+	tests_completed += int(topology_result.get("tests_completed", 0))
+
+	var transformer_routing_result := TRANSFORMER_ROUTING_SUITE.new().run_all()
+	failures += int(transformer_routing_result.get("failures", transformer_routing_result))
+	tests_started += int(transformer_routing_result.get("tests_started", 0))
+	tests_completed += int(transformer_routing_result.get("tests_completed", 0))
+
+	var transformer_system_result := TRANSFORMER_SYSTEM_SUITE.new().run_all()
+	failures += int(transformer_system_result.get("failures", transformer_system_result))
+	tests_started += int(transformer_system_result.get("tests_started", 0))
+	tests_completed += int(transformer_system_result.get("tests_completed", 0))
+
+	var transformer_integration_result := TRANSFORMER_INTEGRATION_SUITE.new().run_all()
+	failures += int(transformer_integration_result.get("failures", transformer_integration_result))
+	tests_started += int(transformer_integration_result.get("tests_started", 0))
+	tests_completed += int(transformer_integration_result.get("tests_completed", 0))
+
+	var progression_config_result := PROGRESSION_CONFIG_SUITE.new().run_all()
+	failures += int(progression_config_result.get("failures", progression_config_result))
+	tests_started += int(progression_config_result.get("tests_started", 0))
+	tests_completed += int(progression_config_result.get("tests_completed", 0))
+
+	var progression_system_result := PROGRESSION_SYSTEM_SUITE.new().run_all()
+	failures += int(progression_system_result.get("failures", progression_system_result))
+	tests_started += int(progression_system_result.get("tests_started", 0))
+	tests_completed += int(progression_system_result.get("tests_completed", 0))
+
+	var progression_pause_result := PROGRESSION_PAUSE_SUITE.new().run_all()
+	failures += int(progression_pause_result.get("failures", progression_pause_result))
+	tests_started += int(progression_pause_result.get("tests_started", 0))
+	tests_completed += int(progression_pause_result.get("tests_completed", 0))
+
+	var progression_bar_math_result := PROGRESSION_BAR_MATH_SUITE.new().run_all()
+	failures += int(progression_bar_math_result.get("failures", progression_bar_math_result))
+	tests_started += int(progression_bar_math_result.get("tests_started", 0))
+	tests_completed += int(progression_bar_math_result.get("tests_completed", 0))
+
+	var progression_integration_result := PROGRESSION_INTEGRATION_SUITE.new().run_all()
+	failures += int(progression_integration_result.get("failures", progression_integration_result))
+	tests_started += int(progression_integration_result.get("tests_started", 0))
+	tests_completed += int(progression_integration_result.get("tests_completed", 0))
 
 	print(
 		"Total: started=%d completed=%d failures=%d"

@@ -1,12 +1,18 @@
-[gd_scene load_steps=2 format=3 uid="uid://dpayqpv4gdjch"]
+[gd_scene format=3 uid="uid://dpayqpv4gdjch"]
 
 [ext_resource type="Script" uid="uid://ojrann3whh3q" path="res://scenes/Entities/PowerSink/power_sink.gd" id="1_66pgd"]
 
-[node name="PowerSink" type="Node2D"]
+[node name="PowerSink" type="Node2D" unique_id=1112436224]
 script = ExtResource("1_66pgd")
 
-[node name="Sprite2D" type="Sprite2D" parent="."]
+[node name="VisualRoot" type="Node2D" parent="."]
 
-[node name="Label" type="Label" parent="."]
-offset_right = 40.0
-offset_bottom = 23.0
+[node name="Sprite2D" type="Sprite2D" parent="VisualRoot" unique_id=288189490]
+
+[node name="Label" type="Label" parent="." unique_id=1023194871]
+offset_left = -24.0
+offset_top = -40.0
+offset_right = 80.0
+offset_bottom = -20.0
+theme_override_font_sizes/font_size = 10
+text = "sink"

@@ -1,0 +1,12 @@
+[gd_scene format=3 uid="uid://cqa4d41ck6ctj"]
+
+[ext_resource type="Script" uid="uid://b54oqn6g6cv3y" path="res://scenes/Entities/packet/packet_visual.gd" id="1"]
+
+[node name="PacketVisual" type="Node2D" unique_id=800733058]
+script = ExtResource("1")
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=1546465899]
+
+[node name="Label" type="Label" parent="." unique_id=1392085221]
+offset_right = 40.0
+offset_bottom = 23.0

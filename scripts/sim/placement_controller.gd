@@ -10,6 +10,7 @@ const GraphOpResult = preload("graph/graph_op_result.gd")
 const GridGraph = preload("graph/grid_graph.gd")
 const WirePathGeometry = preload("wire_path_geometry.gd")
 const EdgeDirectConnector = preload("edge_direct_connector.gd")
+const VisualLayers = preload("../visual/visual_layers.gd")
 
 var _sim
 var test_spatial_grid: Dictionary = {}
@@ -287,6 +288,22 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 				grid_path,
 			)
 		"wire_to_node":
+			var preview = _sim.graph.validate_split_and_add_edge(
+				draft.start_edge_id,
+				draft.start_cell,
+				GridGraph.SplitDirection.BRANCH_OUT,
+				draft.end_node_id,
+				grid_path,
+			)
+			if not preview.ok:
+				_free_prepared_wires(prepared_wires)
+				return preview
+			if _sim.has_method("validate_topology_split") and not _sim.validate_topology_split(preview):
+				_free_prepared_wires(prepared_wires)
+				return GraphOpResult.failure(
+					GraphOpResult.Code.INVALID_PATH,
+					"Split would invalidate active routes.",
+				)
 			graph_result = _sim.graph.split_and_add_edge(
 				draft.start_edge_id,
 				draft.start_cell,
@@ -295,6 +312,22 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 				grid_path,
 			)
 		"node_to_wire":
+			var preview_merge = _sim.graph.validate_split_and_add_edge(
+				draft.end_edge_id,
+				draft.end_cell,
+				GridGraph.SplitDirection.MERGE_IN,
+				draft.start_node_id,
+				grid_path,
+			)
+			if not preview_merge.ok:
+				_free_prepared_wires(prepared_wires)
+				return preview_merge
+			if _sim.has_method("validate_topology_split") and not _sim.validate_topology_split(preview_merge):
+				_free_prepared_wires(prepared_wires)
+				return GraphOpResult.failure(
+					GraphOpResult.Code.INVALID_PATH,
+					"Split would invalidate active routes.",
+				)
 			graph_result = _sim.graph.split_and_add_edge(
 				draft.end_edge_id,
 				draft.end_cell,
@@ -348,6 +381,7 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 		_get_wire_inventory(),
 		graph_result.edge_id,
 	)
+	_notify_topology_changed(graph_result)
 	last_rejection_code = GraphOpResult.Code.OK
 	last_draft_state = "idle"
 	draft.reset()
@@ -564,6 +598,7 @@ func delete_connection_selection(selection: Dictionary) -> GraphOpResult:
 	_set_wire_inventory(inventory_before + refund_total)
 	_cleanup_degree_zero_junctions()
 	PlacementRejection.log_delete_batch(edge_id, removed_edge_ids, inventory_before, _get_wire_inventory())
+	_notify_topology_changed()
 
 	var result := GraphOpResult.success(GraphOpResult.Code.OK, "Edges removed.")
 	result.edge_id = edge_id
@@ -1128,6 +1163,7 @@ func _rebind_edge_visuals(
 			wire = grid_manager.get_infrastructure(cell)
 		if wire is Node2D and wire.has_method("set_path_context"):
 			wire.set_path_context(prev_cell, next_cell)
+			VisualLayers.apply_wire_root(wire)
 			wire.update_visuals()
 			wires.append(wire)
 	if _sim.binding != null:
@@ -1488,3 +1524,10 @@ func _rollback_graph_commit(graph_result: GraphOpResult, transaction_kind: Strin
 
 func _are_adjacent(a: Vector3i, b: Vector3i) -> bool:
 	return PlacementDraft.is_cardinal_adjacent(a, b)
+
+
+func _notify_topology_changed(graph_result = null) -> void:
+	if _sim == null or typeof(_sim) == TYPE_DICTIONARY:
+		return
+	if _sim.has_method("notify_topology_changed"):
+		_sim.notify_topology_changed(graph_result)

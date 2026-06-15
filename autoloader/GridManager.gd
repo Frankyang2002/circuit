@@ -7,6 +7,8 @@ var PowerScene = preload("res://scenes/Entities/power/power.tscn")
 var PowerSinkScene = preload("res://scenes/Entities/PowerSink/PowerSink.tscn")
 var WireScene = preload("res://scenes/Entities/wire/wire.tscn")
 const JunctionMarkerScript = preload("res://scenes/Entities/junction/junction_marker.gd")
+const VisualLayers = preload("../scripts/visual/visual_layers.gd")
+const TierVisuals = preload("../scripts/visual/tier_visuals.gd")
 
 @export var cell_size := Vector2(64, 64)
 @export var draw_range := Vector2i(19,10)
@@ -48,11 +50,11 @@ func grid_to_world(cell: Vector3i) -> Vector2:
 func add_entity(grid_position: Vector3i, entity:Entity):
 	if entity is Power:
 		grid[grid_position]["Power"] = entity
-		entity.z_index = 10
 	else:
 		grid[grid_position]["Infrastructure"] = entity
-		entity.z_index = 5
-	
+
+	_apply_entity_layer(entity)
+
 	if entity.get_parent():
 		entity.reparent(self)
 	else:
@@ -62,9 +64,15 @@ func add_entity(grid_position: Vector3i, entity:Entity):
 	entity.grid_position = grid_position
 	entity.global_position = grid_to_world(grid_position)
 	entity.is_placed = true
-	
-	#if entity is not Wire:
-	#	fit_image_to_grid(entity.entity_sprite)
+
+	if entity.entity_sprite != null and entity.entity_sprite.texture != null:
+		if entity is PowerSource:
+			TierVisuals.apply_generator_sprite(entity.entity_sprite, entity.supply_tier)
+		elif entity is PowerSink:
+			TierVisuals.apply_sink_sprite(entity.entity_sprite, entity.demand_tier)
+		elif entity is Transformer:
+			var is_up: bool = entity.output_tier > entity.input_tier
+			TierVisuals.apply_transformer_sprite(entity.entity_sprite, is_up)
 	
 	# Game State needs information on souces, sinks, power etc 
 	# so that they can use signals instead of using inbuilt godot signals which are annoying to deal with
@@ -81,6 +89,19 @@ func add_entity(grid_position: Vector3i, entity:Entity):
 
 	if _level_simulation != null and not (entity is Wire) and entity.get_script() != JunctionMarkerScript:
 		_level_simulation.register_infrastructure(entity)
+
+
+func _apply_entity_layer(entity: Entity) -> void:
+	if entity is Wire:
+		VisualLayers.apply_wire_root(entity)
+	elif entity.get_script() == JunctionMarkerScript:
+		VisualLayers.apply_junction_root(entity)
+	elif entity is PowerSource or entity is PowerSink or entity is Transformer:
+		VisualLayers.apply_building_root(entity)
+	elif entity is Power:
+		VisualLayers.apply_packet_root(entity)
+	else:
+		VisualLayers.apply_building_root(entity)
 
 
 func register_level_simulation(simulation) -> void:
@@ -176,13 +197,8 @@ func loop_check(start:Entity,end:Entity) -> bool:
 	return false
 
 # ------- Graphic --------
-func fit_image_to_grid(sprite:Sprite2D):
-	if sprite and sprite.texture == null:
-		return
-	var tex_size = sprite.texture.get_size()
-	var scale_x = 64.0/ tex_size.x
-	var scale_y = 64.0/ tex_size.y
-	sprite.scale = Vector2(scale_x,scale_y)
+func fit_image_to_grid(sprite: Sprite2D) -> void:
+	TierVisuals.fit_sprite_to_cell(sprite, TierVisuals.BUILDING_TARGET_PIXELS)
 
 # Checks if the position is within the effective radius of the grid position
 func grid_radius_check(position:Vector2, grid_position:Vector3i, radius:float = effective_radius) -> bool:

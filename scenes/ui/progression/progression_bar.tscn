@@ -1,0 +1,47 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/ui/progression/progression_bar.gd" id="1"]
+
+[node name="ProgressionBar" type="Control"]
+layout_mode = 3
+anchors_preset = 0
+offset_right = 560.0
+offset_bottom = 60.0
+script = ExtResource("1")
+
+[node name="TitleLabel" type="Label" parent="."]
+layout_mode = 0
+offset_right = 560.0
+offset_bottom = 20.0
+theme_override_font_sizes/font_size = 14
+text = "GRID DEVELOPMENT"
+horizontal_alignment = 1
+
+[node name="ProgressText" type="Label" parent="."]
+layout_mode = 0
+offset_top = 18.0
+offset_right = 560.0
+offset_bottom = 36.0
+theme_override_font_sizes/font_size = 12
+text = "0 / 100"
+horizontal_alignment = 1
+
+[node name="BarContainer" type="Control" parent="."]
+layout_mode = 0
+offset_top = 38.0
+offset_right = 560.0
+offset_bottom = 58.0
+
+[node name="ProgressBar" type="ProgressBar" parent="BarContainer"]
+layout_mode = 0
+offset_right = 560.0
+offset_bottom = 20.0
+max_value = 1.0
+value = 0.0
+show_percentage = false
+
+[node name="TickOverlay" type="Control" parent="BarContainer"]
+layout_mode = 0
+offset_right = 560.0
+offset_bottom = 20.0
+mouse_filter = 2

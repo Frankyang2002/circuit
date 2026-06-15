@@ -1,0 +1,415 @@
+extends Node
+class_name DemandDispatcher
+
+const CommittedRoute = preload("../route/committed_route.gd")
+const RouteReservationRecord = preload("../route/route_reservation_record.gd")
+const RouteFinder = preload("../route/route_finder.gd")
+const RouteValidator = preload("../route/route_validator.gd")
+const DispatchLog = preload("dispatch_log.gd")
+const ProductionLog = preload("../generator/production_log.gd")
+const DemandRequestState = preload("../demand/demand_request_state.gd")
+
+signal dispatch_tick_completed()
+
+const NO_ROUTE_TOPOLOGY := "NO_TOPOLOGY_PATH"
+const NO_ROUTE_CAPABILITY := "NO_COMPATIBLE_GENERATOR"
+
+var dispatch_interval: float = 0.5
+var paused: bool = false
+
+var _sim
+var _next_route_id: int = 1
+var _routes: Dictionary = {}
+var _request_to_route: Dictionary = {}
+var _dispatch_accumulator: float = 0.0
+var _last_processed_graph_revision: int = -1
+var _last_processed_generator_revision: int = -1
+var _last_processed_availability_revision: int = -1
+var _last_processed_transformer_revision: int = -1
+var _topology_dirty: bool = true
+var _generators_dirty: bool = true
+var _transformers_dirty: bool = true
+var _attempts: Dictionary = {}
+var _route_finder
+
+
+func configure(level_simulation) -> void:
+	_sim = level_simulation
+	_route_finder = RouteFinder.new()
+	if _sim != null and _sim.sinks != null:
+		if not _sim.sinks.request_created.is_connected(_on_request_created):
+			_sim.sinks.request_created.connect(_on_request_created)
+		if not _sim.sinks.request_became_terminal.is_connected(_on_request_became_terminal):
+			_sim.sinks.request_became_terminal.connect(_on_request_became_terminal)
+		if not _sim.sinks.request_unassigned.is_connected(_on_request_unassigned):
+			_sim.sinks.request_unassigned.connect(_on_request_unassigned)
+
+
+func advance(raw_delta: float) -> void:
+	if paused or raw_delta <= 0.0:
+		return
+	_dispatch_accumulator += raw_delta
+	while _dispatch_accumulator >= dispatch_interval:
+		_dispatch_accumulator -= dispatch_interval
+		_dispatch_tick()
+
+
+func mark_topology_dirty() -> void:
+	_topology_dirty = true
+
+
+func mark_generators_dirty() -> void:
+	_generators_dirty = true
+
+
+func mark_transformers_dirty() -> void:
+	_transformers_dirty = true
+
+
+func get_route(route_id: int) -> CommittedRoute:
+	var record: RouteReservationRecord = _routes.get(route_id)
+	if record == null:
+		return null
+	return record.route
+
+
+func get_route_for_request(request_id: int) -> CommittedRoute:
+	var route_id: int = _request_to_route.get(request_id, -1)
+	if route_id <= 0:
+		return null
+	return get_route(route_id)
+
+
+func get_committed_routes_snapshot() -> Dictionary:
+	var snapshot: Dictionary = {}
+	for route_id_key in _routes.keys():
+		var record: RouteReservationRecord = _routes.get(route_id_key)
+		if record == null or record.route == null:
+			continue
+		var route: CommittedRoute = record.route
+		snapshot[int(route_id_key)] = CommittedRoute.new(
+			route.get_route_id(),
+			route.get_request_id(),
+			route.get_generator_node_id(),
+			route.get_sink_node_id(),
+			route.get_node_ids(),
+			route.get_edge_ids(),
+			route.get_steps(),
+			route.get_estimated_cost(),
+		)
+	return snapshot
+
+
+func apply_route_replacements(replacements: Dictionary) -> void:
+	for route_id_key in replacements.keys():
+		var route_id: int = int(route_id_key)
+		var replacement: CommittedRoute = replacements[route_id]
+		var record: RouteReservationRecord = _routes.get(route_id)
+		if record == null or replacement == null:
+			continue
+		record.route.replace_topology(
+			replacement.get_node_ids(),
+			replacement.get_edge_ids(),
+			replacement.get_steps(),
+		)
+		if _sim != null and _sim.graph != null:
+			record.last_validated_graph_revision = _sim.graph.get_topology_revision()
+		if _sim != null and _sim.generators != null:
+			record.last_validated_generator_revision = _sim.generators.get_revision()
+
+
+func get_last_no_route_reason(request_id: int) -> String:
+	var attempt = _get_attempt(request_id)
+	return String(attempt.get("last_no_route_reason", ""))
+
+
+func release_committed_request(request_id: int, reason: String) -> void:
+	var request = _sim.sinks.get_request(request_id) if _sim != null else null
+	if request != null and request.state == DemandRequestState.State.IN_TRANSIT:
+		if _sim.packet_system != null:
+			_sim.packet_system.destroy_packet_for_request(request_id, reason)
+	if _request_to_route.has(request_id):
+		_remove_route_for_request(request_id, false)
+	if request != null and request.state in [
+		DemandRequestState.State.RESERVED,
+		DemandRequestState.State.PRODUCING,
+		DemandRequestState.State.IN_TRANSIT,
+	]:
+		_sim.sinks.release_to_unassigned(request_id, reason)
+	var attempt = _get_attempt(request_id)
+	attempt["dirty"] = true
+
+
+func _dispatch_tick() -> void:
+	var graph_revision: int = _sim.graph.get_topology_revision()
+	var generator_revision: int = _sim.generators.get_revision()
+	var availability_revision: int = (
+		_sim.generator_system.get_availability_revision()
+		if _sim.generator_system != null
+		else 0
+	)
+	var transformer_revision: int = (
+		_sim.transformers.get_revision()
+		if _sim != null and "transformers" in _sim and _sim.transformers != null
+		else 0
+	)
+	if (
+		_topology_dirty
+		or _generators_dirty
+		or _transformers_dirty
+		or graph_revision != _last_processed_graph_revision
+		or generator_revision != _last_processed_generator_revision
+		or transformer_revision != _last_processed_transformer_revision
+	):
+		_revalidate_committed_routes(graph_revision, generator_revision)
+
+	_last_processed_graph_revision = graph_revision
+	_last_processed_generator_revision = generator_revision
+	_last_processed_availability_revision = availability_revision
+	_last_processed_transformer_revision = transformer_revision
+	_topology_dirty = false
+	_generators_dirty = false
+	_transformers_dirty = false
+
+	for request_id in _sim.sinks.get_unassigned_request_ids():
+		if not _should_attempt_request(request_id, graph_revision, generator_revision, availability_revision):
+			continue
+		_attempt_dispatch_request(request_id, graph_revision, generator_revision)
+
+	dispatch_tick_completed.emit()
+
+
+func _should_attempt_request(
+	request_id: int,
+	graph_revision: int,
+	generator_revision: int,
+	_availability_revision: int,
+) -> bool:
+	var attempt = _get_attempt(request_id)
+	if attempt.get("dirty", true):
+		return true
+	if attempt.get("last_attempt_graph_revision", -1) == -1:
+		return true
+	var category: String = String(attempt.get("no_route_category", ""))
+	if category == NO_ROUTE_TOPOLOGY:
+		return graph_revision != attempt.get("last_attempt_graph_revision", -1)
+	if category == NO_ROUTE_CAPABILITY:
+		return generator_revision != attempt.get("last_attempt_generator_revision", -1)
+	return false
+
+
+func _attempt_dispatch_request(
+	request_id: int,
+	graph_revision: int,
+	generator_revision: int,
+) -> void:
+	var request = _sim.sinks.get_request(request_id)
+	if request == null or not _sim.sinks.can_dispatch_request(request_id):
+		return
+	var result: Dictionary = _route_finder.find_best_route(
+		_sim.graph,
+		_sim.generators,
+		_sim.generator_system,
+		_sim.sinks,
+		_sim.transformers if _sim != null and "transformers" in _sim else null,
+		_sim.transformer_system if _sim != null and "transformer_system" in _sim else null,
+		request_id,
+		request.sink_node_id,
+		request.required_energy_tier,
+	)
+	var attempt = _get_attempt(request_id)
+	attempt["last_attempt_graph_revision"] = graph_revision
+	attempt["last_attempt_generator_revision"] = generator_revision
+	attempt["dirty"] = false
+	if not result.get("ok", false):
+		var reason: String = result.get("reason", "no_generator_path")
+		attempt["last_no_route_reason"] = reason
+		attempt["no_route_category"] = _categorize_no_route_reason(reason)
+		_maybe_log_no_route(request, reason, graph_revision, generator_revision)
+		return
+
+	var route := CommittedRoute.new(
+		_next_route_id,
+		request_id,
+		result["generator_node_id"],
+		request.sink_node_id,
+		result["node_ids"],
+		result["edge_ids"],
+		result["steps"],
+		result["score"],
+	)
+	_next_route_id += 1
+	if not _sim.sinks.reserve_request(request_id, route.get_route_id(), route.get_generator_node_id()):
+		return
+	var record := RouteReservationRecord.new(
+		route,
+		graph_revision,
+		generator_revision,
+	)
+	_routes[route.get_route_id()] = record
+	_request_to_route[request_id] = route.get_route_id()
+	var production_tier: int = route.get_production_tier()
+	if not _sim.generator_system.enqueue_for_request(
+		request_id,
+		route.get_route_id(),
+		route.get_generator_node_id(),
+		production_tier,
+	):
+		ProductionLog.production_handoff_failed(
+			request_id,
+			route.get_route_id(),
+			route.get_generator_node_id(),
+			"enqueue_failed",
+		)
+		_remove_route_for_request(request_id, false)
+		_sim.sinks.release_to_unassigned(request_id, "production_handoff_failed")
+		attempt["dirty"] = true
+		return
+	_attempts.erase(request_id)
+	DispatchLog.dispatch_reserved(
+		request_id,
+		route.get_generator_node_id(),
+		route.get_route_id(),
+		route.get_estimated_cost(),
+		route.get_edge_ids(),
+	)
+
+
+func _revalidate_committed_routes(graph_revision: int, generator_revision: int) -> void:
+	for request_id in _get_committed_request_ids():
+		var route_id: int = _request_to_route.get(request_id, -1)
+		if route_id <= 0:
+			continue
+		var record: RouteReservationRecord = _routes.get(route_id)
+		if record == null:
+			continue
+		if (
+			record.last_validated_graph_revision == graph_revision
+			and record.last_validated_generator_revision == generator_revision
+		):
+			continue
+		var request = _sim.sinks.get_request(request_id)
+		var validation: Dictionary = RouteValidator.validate(
+			_sim.graph,
+			_sim.generators,
+			_sim.sinks,
+			request,
+			record.route,
+			_sim.transformers if _sim != null and "transformers" in _sim else null,
+		)
+		record.last_validated_graph_revision = graph_revision
+		record.last_validated_generator_revision = generator_revision
+		if validation.get("ok", false):
+			continue
+		var reason: String = validation.get("reason", "invalid")
+		var detail: String = ""
+		if validation.has("edge_id"):
+			detail = "edge=%d" % validation["edge_id"]
+		elif validation.has("node_id"):
+			detail = "node=%d" % validation["node_id"]
+		var deadline: float = 0.0
+		if request != null:
+			deadline = request.failure_deadline_sim_time
+		DispatchLog.route_invalidated(request_id, route_id, reason, detail, deadline)
+		if request != null and request.state == DemandRequestState.State.IN_TRANSIT:
+			if _sim.packet_system != null:
+				_sim.packet_system.destroy_packet_for_request(request_id, reason)
+		else:
+			_sim.generator_system.cancel_job_for_request(request_id, reason)
+		_remove_route_for_request(request_id, false)
+		if request != null and request.state in [
+			DemandRequestState.State.RESERVED,
+			DemandRequestState.State.PRODUCING,
+			DemandRequestState.State.IN_TRANSIT,
+		]:
+			_sim.sinks.release_to_unassigned(request_id, reason)
+		var attempt = _get_attempt(request_id)
+		attempt["dirty"] = true
+
+
+func _get_committed_request_ids() -> Array[int]:
+	var ids: Array[int] = []
+	for request_id in _sim.sinks.get_reserved_request_ids():
+		ids.append(request_id)
+	for request_id in _sim.sinks.get_producing_request_ids():
+		if request_id not in ids:
+			ids.append(request_id)
+	for request_id in _sim.sinks.get_in_transit_request_ids():
+		if request_id not in ids:
+			ids.append(request_id)
+	ids.sort()
+	return ids
+
+
+func _remove_route_for_request(request_id: int, log_terminal: bool, final_state: String = "") -> void:
+	var route_id: int = _request_to_route.get(request_id, -1)
+	if route_id <= 0:
+		_attempts.erase(request_id)
+		return
+	_routes.erase(route_id)
+	_request_to_route.erase(request_id)
+	_attempts.erase(request_id)
+	if log_terminal:
+		DispatchLog.route_cleaned(request_id, route_id, final_state)
+
+
+func _categorize_no_route_reason(reason: String) -> String:
+	match reason:
+		"invalid_sink", "no_generator_path":
+			return NO_ROUTE_TOPOLOGY
+		_:
+			return NO_ROUTE_CAPABILITY
+
+
+func _maybe_log_no_route(
+	request,
+	reason: String,
+	graph_revision: int,
+	generator_revision: int,
+) -> void:
+	var attempt = _get_attempt(request.request_id)
+	if (
+		attempt.get("last_logged_graph_revision", -2) == graph_revision
+		and attempt.get("last_logged_generator_revision", -2) == generator_revision
+		and attempt.get("last_logged_reason", "") == reason
+	):
+		return
+	attempt["last_logged_graph_revision"] = graph_revision
+	attempt["last_logged_generator_revision"] = generator_revision
+	attempt["last_logged_reason"] = reason
+	DispatchLog.dispatch_no_route(
+		request.request_id,
+		request.sink_node_id,
+		request.required_energy_tier,
+		reason,
+	)
+
+
+func _get_attempt(request_id: int) -> Dictionary:
+	if not _attempts.has(request_id):
+		_attempts[request_id] = {
+			"dirty": true,
+			"last_attempt_graph_revision": -1,
+			"last_attempt_generator_revision": -1,
+			"last_no_route_reason": "",
+			"no_route_category": "",
+			"last_logged_graph_revision": -2,
+			"last_logged_generator_revision": -2,
+			"last_logged_reason": "",
+		}
+	return _attempts[request_id]
+
+
+func _on_request_created(request_id: int, _sink_node_id: int) -> void:
+	var attempt = _get_attempt(request_id)
+	attempt["dirty"] = true
+
+
+func _on_request_unassigned(request_id: int, _reason: String) -> void:
+	var attempt = _get_attempt(request_id)
+	attempt["dirty"] = true
+
+
+func _on_request_became_terminal(request_id: int, final_state: int) -> void:
+	var state_name: String = DemandRequestState.State.keys()[final_state]
+	_remove_route_for_request(request_id, true, state_name)

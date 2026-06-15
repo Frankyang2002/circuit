@@ -12,6 +12,7 @@ const BELOW = -1
 const NOGRID = -1
 const NORMAL = 0
 const CHOOSING = 1
+const REWARD_SELECT = 2
 
 # ------ Entities ------- #
 var sources:Array[PowerSource] = []

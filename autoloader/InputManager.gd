@@ -5,7 +5,9 @@ const PlacementDraftScript = preload("res://scripts/sim/placement_draft.gd")
 const PlacementSnapScript = preload("res://scripts/sim/placement_snap.gd")
 const GraphOpResultScript = preload("res://scripts/sim/graph/graph_op_result.gd")
 const PlacementRejectionScript = preload("res://scripts/sim/placement_rejection.gd")
+const GraphNodeKindScript = preload("res://scripts/sim/graph/graph_node_kind.gd")
 const WirePathGeometryScript = preload("res://scripts/sim/wire_path_geometry.gd")
+const VisualLayersScript = preload("../scripts/visual/visual_layers.gd")
 
 var lines: Array[Line2D] = [] as Array[Line2D]
 var preview_joints: Array[Node2D] = [] as Array[Node2D]
@@ -49,7 +51,7 @@ func create_preview_circle() -> void:
 
 	preview_circle.polygon = circle_points
 	preview_circle.color = Color("#00B7C2")
-	preview_circle.z_index = 0
+	VisualLayersScript.apply_wire_child(preview_circle, VisualLayersScript.WIRE_JOINT_FILL)
 	add_child(preview_circle)
 
 	preview_ring.width = 4.0
@@ -57,7 +59,7 @@ func create_preview_circle() -> void:
 	preview_ring.closed = true
 	for p in circle_points:
 		preview_ring.add_point(p)
-	preview_ring.z_index = 1
+	VisualLayersScript.apply_wire_child(preview_ring, VisualLayersScript.WIRE_JOINT_RING)
 	add_child(preview_ring)
 
 
@@ -67,7 +69,7 @@ func _create_snap_highlight() -> void:
 	_snap_highlight.default_color = Color("#FFD45A")
 	_snap_highlight.closed = true
 	_snap_highlight.visible = false
-	_snap_highlight.z_index = 2
+	VisualLayersScript.apply_wire_child(_snap_highlight, VisualLayersScript.WIRE_JOINT_RING + 1)
 	add_child(_snap_highlight)
 
 
@@ -210,12 +212,12 @@ func _draw_preview_joint(cell: Vector3i, core_color: Color, sheath_color: Color)
 	var world := GridManager.grid_to_world(cell)
 	var holder := Node2D.new()
 	holder.global_position = world
-	holder.z_index = 2
+	VisualLayersScript.apply_wire_preview_root(holder)
 
 	var polygon := Polygon2D.new()
 	polygon.polygon = WirePathGeometryScript.make_joint_points()
 	polygon.color = core_color
-	polygon.z_index = 0
+	VisualLayersScript.apply_wire_child(polygon, VisualLayersScript.WIRE_JOINT_FILL)
 	holder.add_child(polygon)
 
 	var ring := Line2D.new()
@@ -224,7 +226,7 @@ func _draw_preview_joint(cell: Vector3i, core_color: Color, sheath_color: Color)
 	ring.closed = true
 	for point in WirePathGeometryScript.make_joint_points():
 		ring.add_point(point)
-	ring.z_index = 1
+	VisualLayersScript.apply_wire_child(ring, VisualLayersScript.WIRE_JOINT_RING)
 	holder.add_child(ring)
 
 	preview_joints.append(holder)
@@ -245,7 +247,7 @@ func _draw_preview_segment(
 	sheath.default_color = sheath_color
 	sheath.add_point(world_from)
 	sheath.add_point(world_to)
-	sheath.z_index = 0
+	VisualLayersScript.apply_wire_child(sheath, VisualLayersScript.WIRE_LINE_SHEATH)
 	lines.append(sheath)
 	add_child(sheath)
 
@@ -254,7 +256,7 @@ func _draw_preview_segment(
 	core.default_color = core_color
 	core.add_point(world_from)
 	core.add_point(world_to)
-	core.z_index = 1
+	VisualLayersScript.apply_wire_child(core, VisualLayersScript.WIRE_LINE_CORE)
 	lines.append(core)
 	add_child(core)
 
@@ -298,6 +300,9 @@ func _clear_snap_highlight() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_D and GameState.game_state == GameState.NORMAL:
+			_debug_deliver_sink_under_cursor()
 	if event is InputEventMouseButton:
 		if GameState.game_state == GameState.NORMAL:
 			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -490,3 +495,16 @@ func manage_wire_deletion() -> void:
 	sim.placement.highlight_deletion_preview_selection(selection)
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		sim.placement.delete_connection_selection(selection)
+
+
+func _debug_deliver_sink_under_cursor() -> void:
+	var sim = _get_sim()
+	if sim == null or sim.sinks == null:
+		return
+	var cell: Vector3i = GridManager.world_to_grid(get_global_mouse_position(), BASE)
+	var node = sim.graph.get_node_at_cell(cell)
+	if node == null:
+		return
+	if node.get_kind() != GraphNodeKindScript.Kind.SINK:
+		return
+	sim.sinks.debug_deliver_active_request_for_sink(node.get_id())

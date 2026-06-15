@@ -1,7 +1,8 @@
 extends Entity
 class_name JunctionMarker
 
-const WirePathGeometry = preload("res://scripts/sim/wire_path_geometry.gd")
+const WirePathGeometry = preload("../../../scripts/sim/wire_path_geometry.gd")
+const VisualLayers = preload("../../../scripts/visual/visual_layers.gd")
 
 @export var radius: float = 8.0
 @export var points: int = WirePathGeometry.JOINT_POINTS
@@ -11,19 +12,19 @@ var ring: Line2D
 
 
 func _ready() -> void:
-	z_index = 0
+	VisualLayers.apply_junction_root(self)
 	entity_sprite = null
 	polygon = Polygon2D.new()
 	ring = Line2D.new()
 	var circle_points: Array[Vector2] = WirePathGeometry.make_joint_points(radius, points)
 	polygon.polygon = circle_points
 	polygon.color = Color("#00B7C2")
-	polygon.z_index = 0
+	VisualLayers.apply_wire_child(polygon, VisualLayers.WIRE_JOINT_FILL)
 	add_child(polygon)
 	ring.width = WirePathGeometry.JOINT_STROKE_WIDTH
 	ring.default_color = Color("#003C42")
 	ring.closed = true
-	ring.z_index = 1
+	VisualLayers.apply_wire_child(ring, VisualLayers.WIRE_JOINT_RING)
 	for p in circle_points:
 		ring.add_point(p)
 	add_child(ring)

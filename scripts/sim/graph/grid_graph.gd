@@ -5,6 +5,9 @@ const GraphNodeKind = preload("graph_node_kind.gd")
 const GraphOpResult = preload("graph_op_result.gd")
 const GridGraphNode = preload("grid_graph_node.gd")
 const GridGraphEdge = preload("grid_graph_edge.gd")
+const PathInterpolator = preload("../packet/path_interpolator.gd")
+const EdgeSplitMigration = preload("../topology/edge_split_migration.gd")
+const TopologyChangeRecord = preload("../topology/topology_change_record.gd")
 
 const NOT_FOUND_ID: int = -1
 
@@ -21,10 +24,16 @@ var _cell_to_node: Dictionary = {}
 var _interior_cells: Dictionary = {}
 var _next_node_id: int = 1
 var _next_edge_id: int = 1
+var _topology_revision: int = 0
+var _suppress_topology_revision_bump: bool = false
 
 
 static func create() -> RefCounted:
 	return new()
+
+
+func get_topology_revision() -> int:
+	return _topology_revision
 
 
 func clear() -> void:
@@ -36,6 +45,7 @@ func clear() -> void:
 	_interior_cells.clear()
 	_next_node_id = 1
 	_next_edge_id = 1
+	_bump_topology_revision()
 
 
 func add_node(kind: GraphNodeKind.Kind, anchor_cell: Vector3i) -> RefCounted:
@@ -55,6 +65,7 @@ func add_node(kind: GraphNodeKind.Kind, anchor_cell: Vector3i) -> RefCounted:
 
 	var result := GraphOpResult.success(GraphOpResult.Code.OK, "Node added.")
 	result.node_id = node_id
+	_bump_topology_revision()
 	return result
 
 
@@ -87,6 +98,7 @@ func remove_node(node_id: int) -> RefCounted:
 
 	var result := GraphOpResult.success(GraphOpResult.Code.OK, "Node removed.")
 	result.node_id = node_id
+	_bump_topology_revision()
 	return result
 
 
@@ -606,14 +618,28 @@ func _evaluate_split_and_add(
 		return cycle_result
 
 	if not commit:
-		return GraphOpResult.success(GraphOpResult.Code.OK, "Split-and-add edge is valid.")
+		var preview_change := _build_split_topology_change_record(
+			existing_edge_id,
+			plan,
+			path_a,
+			path_b,
+			junction_id,
+			from_node_id,
+			to_node_id,
+			create_junction,
+		)
+		var preview_result := GraphOpResult.success(GraphOpResult.Code.OK, "Split-and-add edge is valid.")
+		preview_result.topology_change = preview_change
+		return preview_result
 
-	var edge_a_id := _next_edge_id
-	var edge_b_id := _next_edge_id + 1
-	var new_edge_id := _next_edge_id + 2
-	_next_edge_id += 3
+	var continuation_edge_id := _next_edge_id
+	var branch_edge_id := _next_edge_id + 1
+	_next_edge_id += 2
 
-	_remove_edge_internal(existing_edge_id)
+	var original_path: Array[Vector3i] = _edges[existing_edge_id].get_grid_path()
+	var split_progress: float = PathInterpolator.edge_length_cells(path_a)
+
+	_suppress_topology_revision_bump = true
 
 	if create_junction:
 		var junction := GridGraphNode.new(junction_id, GraphNodeKind.Kind.JUNCTION, split_cell)
@@ -623,14 +649,37 @@ func _evaluate_split_and_add(
 		_incoming[junction_id] = [] as Array[int]
 		_next_node_id += 1
 
-	_commit_edge(edge_a_id, from_node_id, junction_id, path_a)
-	_commit_edge(edge_b_id, junction_id, to_node_id, path_b)
-	_commit_edge(new_edge_id, new_from_id, new_to_id, _duplicate_path(new_edge_path))
+	_update_edge_in_place(existing_edge_id, from_node_id, junction_id, path_a)
+	_commit_edge(continuation_edge_id, junction_id, to_node_id, path_b)
+	_commit_edge(branch_edge_id, new_from_id, new_to_id, _duplicate_path(new_edge_path))
+
+	_suppress_topology_revision_bump = false
+	_bump_topology_revision()
+
+	var migration := EdgeSplitMigration.create(
+		existing_edge_id,
+		continuation_edge_id,
+		branch_edge_id,
+		junction_id,
+		from_node_id,
+		to_node_id,
+		split_progress,
+		original_path,
+		path_a,
+		path_b,
+	)
+	var change_record := TopologyChangeRecord.new()
+	change_record.added_edge_ids = [continuation_edge_id, branch_edge_id]
+	change_record.modified_edge_ids = [existing_edge_id]
+	if create_junction:
+		change_record.added_node_ids = [junction_id]
+	change_record.split_migrations.append(migration)
 
 	var result := GraphOpResult.success(GraphOpResult.Code.OK, "Edge split and branch added.")
 	result.junction_id = junction_id
-	GraphOpResult.set_edge_ids(result, [edge_a_id, edge_b_id, new_edge_id])
-	result.edge_id = new_edge_id
+	GraphOpResult.set_edge_ids(result, [existing_edge_id, continuation_edge_id, branch_edge_id])
+	result.edge_id = branch_edge_id
+	result.topology_change = change_record
 	return result
 
 
@@ -716,7 +765,43 @@ func _plan_edge_split(edge_id: int, cell: Vector3i) -> Dictionary:
 		"create_junction": create_junction,
 		"path_a": path.slice(0, split_index + 1),
 		"path_b": path.slice(split_index, path.size()),
+		"original_path": path,
 	}
+
+
+func _build_split_topology_change_record(
+	existing_edge_id: int,
+	plan: Dictionary,
+	path_a: Array[Vector3i],
+	path_b: Array[Vector3i],
+	junction_id: int,
+	from_node_id: int,
+	to_node_id: int,
+	create_junction: bool,
+) -> TopologyChangeRecord:
+	var continuation_edge_id: int = _next_edge_id
+	var branch_edge_id: int = _next_edge_id + 1
+	var original_path: Array[Vector3i] = plan.get("original_path", path_a)
+	var split_progress: float = PathInterpolator.edge_length_cells(path_a)
+	var migration := EdgeSplitMigration.create(
+		existing_edge_id,
+		continuation_edge_id,
+		branch_edge_id,
+		junction_id,
+		from_node_id,
+		to_node_id,
+		split_progress,
+		original_path,
+		path_a,
+		path_b,
+	)
+	var change_record := TopologyChangeRecord.new()
+	change_record.added_edge_ids = [continuation_edge_id, branch_edge_id]
+	change_record.modified_edge_ids = [existing_edge_id]
+	if create_junction:
+		change_record.added_node_ids = [junction_id]
+	change_record.split_migrations.append(migration)
+	return change_record
 
 
 func validate_invariants() -> RefCounted:
@@ -998,6 +1083,34 @@ func _validate_interior_conflicts(
 	return GraphOpResult.success()
 
 
+func _update_edge_in_place(
+	edge_id: int,
+	from_node_id: int,
+	to_node_id: int,
+	path: Array[Vector3i],
+) -> void:
+	if not _edges.has(edge_id):
+		return
+	var edge = _edges[edge_id]
+	var old_from: int = edge.get_from_node_id()
+	var old_to: int = edge.get_to_node_id()
+	_unindex_edge_cells(edge)
+	if old_from != from_node_id:
+		if _outgoing.has(old_from):
+			_outgoing[old_from].erase(edge_id)
+		if not _outgoing.has(from_node_id):
+			_outgoing[from_node_id] = [] as Array[int]
+		_outgoing[from_node_id].append(edge_id)
+	if old_to != to_node_id:
+		if _incoming.has(old_to):
+			_incoming[old_to].erase(edge_id)
+		if not _incoming.has(to_node_id):
+			_incoming[to_node_id] = [] as Array[int]
+		_incoming[to_node_id].append(edge_id)
+	edge.rebind(from_node_id, to_node_id, _duplicate_path(path))
+	_index_edge_cells(edge)
+
+
 func _commit_edge(
 	edge_id: int,
 	from_node_id: int,
@@ -1014,6 +1127,7 @@ func _commit_edge(
 	_outgoing[from_node_id].append(edge_id)
 	_incoming[to_node_id].append(edge_id)
 	_index_edge_cells(edge)
+	_bump_topology_revision()
 
 
 func _remove_edge_internal(edge_id: int) -> RefCounted:
@@ -1028,6 +1142,7 @@ func _remove_edge_internal(edge_id: int) -> RefCounted:
 	_outgoing[edge.get_from_node_id()].erase(edge_id)
 	_incoming[edge.get_to_node_id()].erase(edge_id)
 	_edges.erase(edge_id)
+	_bump_topology_revision()
 	return GraphOpResult.success()
 
 
@@ -1158,3 +1273,9 @@ func _are_adjacent(a: Vector3i, b: Vector3i) -> bool:
 	if dx == 0 and dy == 0:
 		return false
 	return dx <= 1 and dy <= 1
+
+
+func _bump_topology_revision() -> void:
+	if _suppress_topology_revision_bump:
+		return
+	_topology_revision += 1
