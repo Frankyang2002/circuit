@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3 uid="uid://delcakj3tibap"]
+[gd_scene format=3 uid="uid://delcakj3tibap"]
 
 [ext_resource type="Script" uid="uid://bihnb8div70tj" path="res://scenes/Entities/wire/wire.gd" id="1_cnw3p"]
 
-[node name="Wire" type="Node2D"]
+[node name="Wire" type="Node2D" unique_id=654175533]
 script = ExtResource("1_cnw3p")

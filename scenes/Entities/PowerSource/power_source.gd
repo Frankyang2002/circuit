@@ -21,7 +21,7 @@ var tier_textures = {
 func _ready() -> void:
 	entity_sprite = $Sprite2D
 	create_timer_remain = create_timer_amount
-	z_index = 2
+	z_index = 
 
 func _process(delta: float) -> void:
 	# Creation only occurs when power is not on the power
