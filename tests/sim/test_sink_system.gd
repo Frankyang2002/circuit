@@ -1,6 +1,6 @@
 extends RefCounted
 
-const TestSuiteRunner = preload("res://sim/test_suite_runner.gd")
+const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 var _runner: TestSuiteRunner
 
@@ -34,8 +34,7 @@ func _result() -> Dictionary:
 
 
 func _load_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var root_dir := tests_dir.path_join("../")
+	var root_dir := ProjectSettings.globalize_path("res://")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 	var sink_dir := sim_dir.path_join("sink/")
 	var demand_dir := sim_dir.path_join("demand/")

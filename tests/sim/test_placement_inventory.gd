@@ -1,6 +1,6 @@
 extends RefCounted
 
-const TestSuiteRunner = preload("res://sim/test_suite_runner.gd")
+const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 var _runner: TestSuiteRunner
 
@@ -33,8 +33,7 @@ func _result() -> Dictionary:
 
 
 func _load_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var root_dir := tests_dir.path_join("../")
+	var root_dir := ProjectSettings.globalize_path("res://")
 	var graph_dir := root_dir.path_join("scripts/sim/graph/")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 
@@ -102,7 +101,7 @@ func _run_inventory_preview_tests() -> void:
 		branch_draft.end_node_id = s2.node_id
 		branch_draft.end_cell = Vector3i(3, 2, 0)
 		branch_draft.draft_cells = _path([Vector3i(3, 0, 0), Vector3i(3, 1, 0), Vector3i(3, 2, 0)])
-		_runner.assert_eq(sim_b.placement.draft_wire_cost(branch_draft), 1, "IV4 branch charges only new cell")
+		_runner.assert_eq(sim_b.placement.draft_wire_cost(branch_draft), 2, "IV4 branch charges branch path length")
 
 		var sim_c = _harness(1)
 		var generator = sim_c.graph.get_all_node_ids()[0]

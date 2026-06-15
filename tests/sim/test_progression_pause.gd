@@ -1,6 +1,6 @@
 extends RefCounted
 
-const TestSuiteRunner = preload("res://sim/test_suite_runner.gd")
+const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 const GAME_STATE_NORMAL := 0
 const GAME_STATE_CHOOSING := 1
@@ -34,16 +34,15 @@ func _result() -> Dictionary:
 
 
 func _load_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var root_dir := tests_dir.path_join("../")
+	var root_dir := ProjectSettings.globalize_path("res://")
 	var prog_dir := root_dir.path_join("scripts/progression/")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 	ProgressionSystem = load(prog_dir.path_join("progression_system.gd"))
 	ProgressionDefaults = load(prog_dir.path_join("progression_defaults.gd"))
 	SimulationPauseSnapshot = load(prog_dir.path_join("simulation_pause_snapshot.gd"))
 	RewardType = load(prog_dir.path_join("reward_type.gd"))
-	ProgressionSimStub = load("res://sim/stubs/progression_sim_stub.gd")
-	GameStateStub = load("res://sim/stubs/game_state_stub.gd")
+	ProgressionSimStub = load("res://tests/sim/stubs/progression_sim_stub.gd")
+	GameStateStub = load("res://tests/sim/stubs/game_state_stub.gd")
 	SinkSystem = load(sim_dir.path_join("sink/sink_system.gd"))
 
 

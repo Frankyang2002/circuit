@@ -1,6 +1,5 @@
-; Minimal Godot project for headless graph tests only.
-; Run from repository root:
-;   godot --headless --path tests -s res://run_tests.gd
+; Legacy isolated test project (stubs as autoloads). Prefer running from repo root:
+;   godot --headless --path . -s res://tests/run_tests.gd
 
 config_version=5
 

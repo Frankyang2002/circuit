@@ -3,10 +3,12 @@ class_name ProgressionHud
 
 const ProgressionBarScene = preload("res://scenes/ui/progression/progression_bar.tscn")
 const RewardSelectionScene = preload("res://scenes/ui/rewards/reward_selection.tscn")
+const UpgradeToolsPanelScene = preload("res://scenes/ui/upgrades/upgrade_tools_panel.tscn")
 
 var _sim = null
 var _progression_bar: ProgressionBar
 var _reward_selection: RewardSelection
+var _upgrade_tools: CanvasLayer
 
 
 func _ready() -> void:
@@ -16,6 +18,8 @@ func _ready() -> void:
 	_reward_selection = RewardSelectionScene.instantiate() as RewardSelection
 	add_child(_reward_selection)
 	_reward_selection.choice_selected.connect(_on_reward_choice_selected)
+	_upgrade_tools = UpgradeToolsPanelScene.instantiate() as CanvasLayer
+	add_child(_upgrade_tools)
 	_bind_simulation()
 
 
@@ -34,6 +38,8 @@ func _bind_simulation() -> void:
 		progression.snapshot_changed.connect(_on_snapshot_changed)
 	if not progression.reward_ready.is_connected(_on_reward_ready):
 		progression.reward_ready.connect(_on_reward_ready)
+	if _upgrade_tools != null and _upgrade_tools.has_method("bind_simulation"):
+		_upgrade_tools.bind_simulation(_sim)
 	_on_snapshot_changed(progression.get_snapshot())
 
 
@@ -43,11 +49,20 @@ func _on_snapshot_changed(snapshot: Dictionary) -> void:
 
 
 func _on_reward_ready(entry) -> void:
-	if _reward_selection != null:
-		_reward_selection.show_for_entry(entry)
+	if _reward_selection == null or _sim == null or not ("upgrade_service" in _sim) or _sim.upgrade_service == null:
+		return
+	var candidates: Array = _sim.upgrade_service.get_candidates_for_entry(entry)
+	_reward_selection.show_for_entry(entry, candidates, _sim.upgrade_service.registry)
 
 
-func _on_reward_choice_selected(choice_index: int) -> void:
+func _on_reward_choice_selected(upgrade_id: String) -> void:
 	if _sim == null or _sim.progression_system == null:
 		return
-	_sim.progression_system.resolve_current_reward(choice_index)
+	var result: Dictionary = _sim.progression_system.resolve_current_reward_by_upgrade_id(upgrade_id)
+	if not result.get("ok", false):
+		var entry = _sim.progression_system.peek_current_reward_entry()
+		if entry != null:
+			_on_reward_ready(entry)
+		return
+	if _reward_selection != null:
+		_reward_selection.hide_selection()

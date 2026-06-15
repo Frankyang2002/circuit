@@ -1,6 +1,6 @@
 extends RefCounted
 
-const TestSuiteRunner = preload("res://sim/test_suite_runner.gd")
+const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 var _runner: TestSuiteRunner
 
@@ -35,8 +35,7 @@ func _result() -> Dictionary:
 
 
 func _load_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var root_dir := tests_dir.path_join("../")
+	var root_dir := ProjectSettings.globalize_path("res://")
 	var graph_dir := root_dir.path_join("scripts/sim/graph/")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 
@@ -160,7 +159,7 @@ func _run_orphan_prune_tests() -> void:
 		var delete_upstream = sim.placement.delete_connection_at_cell(Vector3i(2, 0, 0))
 		_runner.assert_true(delete_upstream.ok, "OP8 upstream delete succeeds")
 		_runner.assert_eq(sim.graph.get_all_edge_ids().size(), 0, "OP8 upstream delete prunes sink fragments")
-		_runner.assert_true(sim.placement.test_wire_inventory > inventory_before, "OP8 inventory refunded")
+		_runner.assert_eq(sim.placement.test_wire_inventory, inventory_before, "OP8 inventory not refunded on delete")
 
 		var sim_b = _harness()
 		var g = sim_b.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))

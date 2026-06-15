@@ -17,6 +17,8 @@ func register_generator(
 	producible_tiers: Array[int],
 	enabled: bool = true,
 	production_slot_count: int = 1,
+	is_universal: bool = false,
+	dedicated_tier: int = 0,
 ) -> void:
 	var normalized: Array[int] = _normalize_tiers(producible_tiers)
 	var slot_count: int = maxi(1, production_slot_count)
@@ -25,12 +27,16 @@ func register_generator(
 		if (
 			existing.enabled == enabled
 			and existing.production_slot_count == slot_count
+			and existing.is_universal == is_universal
+			and existing.dedicated_tier == dedicated_tier
 			and _tiers_equal(existing.producible_tiers, normalized)
 		):
 			return
 		existing.producible_tiers = normalized
 		existing.enabled = enabled
 		existing.production_slot_count = slot_count
+		existing.is_universal = is_universal
+		existing.dedicated_tier = dedicated_tier
 		_bump_revision()
 		return
 	var runtime := GeneratorRuntimeState.new()
@@ -38,8 +44,41 @@ func register_generator(
 	runtime.producible_tiers = normalized
 	runtime.enabled = enabled
 	runtime.production_slot_count = slot_count
+	runtime.is_universal = is_universal
+	runtime.dedicated_tier = dedicated_tier
 	_generators[node_id] = runtime
 	_bump_revision()
+
+
+func register_dedicated_generator(
+	node_id: int,
+	tier: int,
+	enabled: bool = true,
+	production_slot_count: int = 1,
+) -> void:
+	register_generator(
+		node_id,
+		[tier] as Array[int],
+		enabled,
+		production_slot_count,
+		false,
+		tier,
+	)
+
+
+func register_universal_generator(
+	node_id: int,
+	enabled: bool = true,
+	production_slot_count: int = 1,
+) -> void:
+	register_generator(
+		node_id,
+		EnergyTier.all_tiers(),
+		enabled,
+		production_slot_count,
+		true,
+		0,
+	)
 
 
 func unregister_generator(node_id: int) -> void:

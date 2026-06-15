@@ -43,6 +43,7 @@ func find_best_route(
 	request_id: int,
 	sink_node_id: int,
 	required_tier: int,
+	modifiers = null,
 ) -> Dictionary:
 	var start := _SearchState.new(sink_node_id, required_tier)
 	var sink_node = graph.get_node(sink_node_id)
@@ -91,17 +92,24 @@ func find_best_route(
 
 		if current_node.get_kind() == GraphNodeKind.Kind.GENERATOR:
 			if generators.can_produce(current.node_id, current.tier):
+				var runtime = generators.get_runtime(current.node_id) if generators != null else null
+				var is_universal: bool = runtime.is_universal if runtime != null else false
 				var queue_delay: float = RouteScorer.queue_start_delay(
 					generator_system,
 					current.node_id,
 					request_deadline,
 					request_id,
 					current.tier,
+					modifiers,
+					generators,
 				)
 				var terminal_score: float = RouteScorer.total_score(
 					queue_delay,
 					current.tier,
 					current_cost,
+					current.node_id,
+					modifiers,
+					is_universal,
 				)
 				_consider_candidate(
 					best,
@@ -130,7 +138,12 @@ func find_best_route(
 					if prev_node == null or prev_node.get_kind() == GraphNodeKind.Kind.SINK:
 						continue
 					var wire_tier: int = runtime.input_tier
-					var travel: float = RouteScorer.edge_travel_time(edge.get_grid_path(), wire_tier)
+					var travel: float = RouteScorer.edge_travel_time(
+						edge.get_grid_path(),
+						wire_tier,
+						edge_id,
+						modifiers,
+					)
 					var queue_cost: float = TransformerQueueCostEstimator.estimate_wait(
 						transformer_system,
 						current.node_id,
@@ -140,6 +153,11 @@ func find_best_route(
 					var processing_cost: float = TransformerTimingConfig.duration_for_input_tier(
 						runtime.input_tier,
 					)
+					if modifiers != null:
+						processing_cost = modifiers.get_transformer_processing_duration(
+							runtime.input_tier,
+							current.node_id,
+						)
 					var next_cost: float = current_cost + travel + queue_cost + processing_cost
 					var next := _SearchState.new(prev_node_id, wire_tier)
 					_relax_state(
@@ -170,7 +188,12 @@ func find_best_route(
 				var runtime = transformer_registry.get_runtime(prev_node_id) if transformer_registry != null else null
 				if runtime == null or not runtime.enabled or runtime.output_tier != current.tier:
 					continue
-				var travel: float = RouteScorer.edge_travel_time(edge.get_grid_path(), current.tier)
+				var travel: float = RouteScorer.edge_travel_time(
+					edge.get_grid_path(),
+					current.tier,
+					edge_id,
+					modifiers,
+				)
 				var next_cost: float = current_cost + travel
 				var next := _SearchState.new(prev_node_id, runtime.input_tier)
 				_relax_state(
@@ -186,7 +209,12 @@ func find_best_route(
 					prev_node_id,
 				)
 				continue
-			var travel: float = RouteScorer.edge_travel_time(edge.get_grid_path(), current.tier)
+			var travel: float = RouteScorer.edge_travel_time(
+				edge.get_grid_path(),
+				current.tier,
+				edge_id,
+				modifiers,
+			)
 			var next_cost: float = current_cost + travel
 			var next := _SearchState.new(prev_node_id, current.tier)
 			_relax_state(

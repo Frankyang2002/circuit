@@ -1,6 +1,6 @@
 extends RefCounted
 
-const TestSuiteRunner = preload("res://sim/test_suite_runner.gd")
+const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 var _runner: TestSuiteRunner
 
@@ -30,8 +30,7 @@ func _result() -> Dictionary:
 
 
 func _load_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var root_dir := tests_dir.path_join("../")
+	var root_dir := ProjectSettings.globalize_path("res://")
 	var prog_dir := root_dir.path_join("scripts/progression/")
 	ProgressionDefaults = load(prog_dir.path_join("progression_defaults.gd"))
 	ProgressionValidator = load(prog_dir.path_join("progression_validator.gd"))

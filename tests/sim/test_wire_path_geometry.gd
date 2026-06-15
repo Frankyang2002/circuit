@@ -1,7 +1,7 @@
 extends RefCounted
 
-const TestSuiteRunner = preload("res://sim/test_suite_runner.gd")
-const WirePathGeometry = preload("res://../scripts/sim/wire_path_geometry.gd")
+const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
+const WirePathGeometry = preload("res://scripts/sim/wire_path_geometry.gd")
 
 var _runner: TestSuiteRunner
 

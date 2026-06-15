@@ -1,6 +1,6 @@
 extends RefCounted
 
-const TestSuiteRunner = preload("res://sim/test_suite_runner.gd")
+const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 const FIXED_STEP: float = 1.0 / 60.0
 const MIN_SPACING: float = 0.5
 
@@ -44,8 +44,7 @@ func _result() -> Dictionary:
 
 
 func _load_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var root_dir := tests_dir.path_join("../")
+	var root_dir := ProjectSettings.globalize_path("res://")
 	var graph_dir := root_dir.path_join("scripts/sim/graph/")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 	GridGraph = load(graph_dir.path_join("grid_graph.gd"))
@@ -460,7 +459,7 @@ func _run_misc_tests() -> void:
 		_runner.assert_not_null(visual_sim.packet_system.get_packet_for_request(req), "P46 visual loss ok")
 
 		var tests_dir := ProjectSettings.globalize_path("res://")
-		var power_path := tests_dir.path_join("../scenes/Entities/power/power.gd")
+		var power_path := ProjectSettings.globalize_path("res://scenes/Entities/power/power.gd")
 		var power_text := FileAccess.get_file_as_string(power_path)
 		_runner.assert_true(power_text.contains("func assign_path"), "P48 legacy exists")
 		_runner.assert_false(power_text.contains("PacketSystem"), "P48 unused by packet system")

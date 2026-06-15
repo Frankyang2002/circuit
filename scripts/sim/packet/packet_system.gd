@@ -668,6 +668,11 @@ func _advance_packet_on_edge(packet_id: int, edge_id: int) -> void:
 		)
 
 	var speed: float = PacketMovementConfig.speed_cells_per_second(packet.energy_tier)
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null and _sim.upgrade_service.modifiers != null:
+		speed = _sim.upgrade_service.modifiers.get_effective_packet_speed(
+			packet.energy_tier,
+			edge_id,
+		)
 	var remaining_move: float = speed * PacketMovementConfig.FIXED_STEP_SECONDS
 	var start_progress: float = packet.edge_progress
 	var target_progress: float = minf(start_progress + remaining_move, max_progress)

@@ -7,6 +7,7 @@ const TierVisuals = preload("../../../scripts/visual/tier_visuals.gd")
 
 var supply_tier: int = 1
 var production_slot_count: int = 1
+var is_universal: bool = true
 
 @onready var sprite: Sprite2D = $Sprite2D
 @onready var label: Label = get_node_or_null("Label")
@@ -50,7 +51,18 @@ func set_tier(value: int) -> void:
 
 
 func update_sprite() -> void:
-	TierVisuals.apply_generator_sprite(sprite, supply_tier)
+	if is_universal:
+		_apply_universal_sprite()
+	else:
+		TierVisuals.apply_generator_sprite(sprite, supply_tier)
+
+
+func _apply_universal_sprite() -> void:
+	if sprite == null:
+		return
+	sprite.modulate = Color(0.85, 0.75, 1.0, 1.0)
+	sprite.scale = Vector2(1.15, 1.15)
+	TierVisuals.apply_generator_sprite(sprite, 3)
 
 
 func bind_simulation_proxy(simulation, node_id: int) -> void:

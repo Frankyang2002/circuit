@@ -44,8 +44,7 @@ func run_all() -> Dictionary:
 
 
 func _load_graph_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var graph_dir := tests_dir.path_join("../scripts/sim/graph/")
+	var graph_dir := ProjectSettings.globalize_path("res://scripts/sim/graph/")
 	var script_files := [
 		"graph_node_kind.gd",
 		"graph_op_result.gd",

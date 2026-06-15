@@ -1,10 +1,16 @@
 extends RefCounted
 class_name GridGraphEdge
 
+enum WireType {
+	STANDARD,
+	FAST,
+}
+
 var _id: int = -1
 var _from_node_id: int = -1
 var _to_node_id: int = -1
 var _grid_path: Array[Vector3i] = []
+var _wire_type: WireType = WireType.STANDARD
 
 
 func _init(
@@ -12,11 +18,13 @@ func _init(
 	from_node_id: int,
 	to_node_id: int,
 	grid_path: Array[Vector3i],
+	wire_type: WireType = WireType.STANDARD,
 ) -> void:
 	_id = id
 	_from_node_id = from_node_id
 	_to_node_id = to_node_id
 	_grid_path = grid_path.duplicate()
+	_wire_type = wire_type
 
 
 func get_id() -> int:
@@ -33,6 +41,14 @@ func get_to_node_id() -> int:
 
 func get_grid_path() -> Array[Vector3i]:
 	return _grid_path.duplicate()
+
+
+func get_wire_type() -> WireType:
+	return _wire_type
+
+
+func set_wire_type(wire_type: WireType) -> void:
+	_wire_type = wire_type
 
 
 func rebind(from_node_id: int, to_node_id: int, grid_path: Array[Vector3i]) -> void:

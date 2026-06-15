@@ -303,9 +303,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_D and GameState.game_state == GameState.NORMAL:
 			_debug_deliver_sink_under_cursor()
+		if event.keycode == KEY_U and GameState.game_state == GameState.NORMAL:
+			_try_speed_token_at_cursor()
 	if event is InputEventMouseButton:
 		if GameState.game_state == GameState.NORMAL:
 			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				if _try_speed_token_at_cursor():
+					return
 				start_wire_drag()
 			elif event.button_index == MOUSE_BUTTON_LEFT and event.is_released():
 				release_drag()
@@ -340,7 +344,7 @@ func start_wire_drag() -> void:
 	var sim = _get_sim()
 	if sim == null:
 		return
-	if GameState.wire_inventory[BASE] <= 0:
+	if not _can_begin_wire_placement(sim):
 		return
 
 	var snap: Dictionary = sim.placement.resolve_snap_target(get_global_mouse_position())
@@ -508,3 +512,24 @@ func _debug_deliver_sink_under_cursor() -> void:
 	if node.get_kind() != GraphNodeKindScript.Kind.SINK:
 		return
 	sim.sinks.debug_deliver_active_request_for_sink(node.get_id())
+
+
+func _can_begin_wire_placement(sim) -> bool:
+	if sim.placement != null and sim.placement.placement_debug_free_wires:
+		return true
+	if sim.upgrade_service != null:
+		var wire_type: int = sim.placement.draft_wire_type if sim.placement != null else 0
+		return sim.upgrade_service.get_wire_length_available(wire_type) > 0
+	return GameState.wire_inventory[BASE] > 0
+
+
+func _try_speed_token_at_cursor() -> bool:
+	var sim = _get_sim()
+	if sim == null or sim.upgrade_service == null or not sim.upgrade_service.speed_token_mode_active:
+		return false
+	var cell: Vector3i = GridManager.world_to_grid(get_global_mouse_position(), BASE)
+	var node = sim.graph.get_node_at_cell(cell) if sim.graph != null else null
+	if node == null:
+		return false
+	var result: Dictionary = sim.upgrade_service.try_apply_speed_token(node.get_id())
+	return result.get("ok", false)

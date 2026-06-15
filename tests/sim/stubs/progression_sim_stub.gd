@@ -6,6 +6,7 @@ var generator_system = null
 var transformer_system = null
 var packet_system = null
 var game_state_node = null
+var upgrade_service = null
 
 
 func get_game_state():

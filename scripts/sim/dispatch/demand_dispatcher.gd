@@ -216,6 +216,7 @@ func _attempt_dispatch_request(
 		request_id,
 		request.sink_node_id,
 		request.required_energy_tier,
+		_get_upgrade_modifiers(),
 	)
 	var attempt = _get_attempt(request_id)
 	attempt["last_attempt_graph_revision"] = graph_revision
@@ -413,3 +414,14 @@ func _on_request_unassigned(request_id: int, _reason: String) -> void:
 func _on_request_became_terminal(request_id: int, final_state: int) -> void:
 	var state_name: String = DemandRequestState.State.keys()[final_state]
 	_remove_route_for_request(request_id, true, state_name)
+
+
+func _get_upgrade_modifiers():
+	if _sim == null:
+		return null
+	if not ("upgrade_service" in _sim):
+		return null
+	var service = _sim.upgrade_service
+	if service == null:
+		return null
+	return service.modifiers

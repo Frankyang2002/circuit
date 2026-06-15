@@ -27,6 +27,7 @@ var random: SimRandom = SimRandom.new()
 var paused: bool = false
 var time_scale: float = 1.0
 
+var _level_sim = null
 var _sim_time: float = 0.0
 var _next_request_id: int = 1
 var _sink_states: Dictionary = {}
@@ -76,6 +77,14 @@ func unregister_sink(sink_node_id: int) -> void:
 	sink_runtime_changed.emit(sink_node_id)
 
 
+func get_all_sink_node_ids() -> Array[int]:
+	var ids: Array[int] = []
+	for sink_node_id in _sink_states.keys():
+		ids.append(int(sink_node_id))
+	ids.sort()
+	return ids
+
+
 func get_runtime_state(sink_node_id: int) -> SinkRuntimeState:
 	return _sink_states.get(sink_node_id)
 
@@ -93,6 +102,10 @@ func get_active_request_id(sink_node_id: int) -> int:
 	if runtime == null:
 		return NOT_FOUND_ID
 	return runtime.active_request_id
+
+
+func configure(level_simulation) -> void:
+	_level_sim = level_simulation
 
 
 func get_sim_time() -> float:
@@ -248,7 +261,7 @@ func deliver_request(request_id: int, packet_id: int) -> bool:
 	_active_request_by_sink.erase(request.sink_node_id)
 	request.assigned_route_id = NOT_FOUND_ID
 	request.assigned_generator_node_id = NOT_FOUND_ID
-	runtime.powered_remaining = timing.powered_duration
+	runtime.powered_remaining = _powered_duration_for_delivery(request.required_energy_tier)
 	_set_sink_state(runtime, SinkState.State.POWERED)
 	return true
 
@@ -398,7 +411,7 @@ func _deliver_request_for_sink(sink_node_id: int, request_id: int) -> bool:
 	_active_request_by_sink.erase(sink_node_id)
 	request.assigned_route_id = NOT_FOUND_ID
 	request.assigned_generator_node_id = NOT_FOUND_ID
-	runtime.powered_remaining = timing.powered_duration
+	runtime.powered_remaining = _powered_duration_for_delivery(request.required_energy_tier)
 	_set_sink_state(runtime, SinkState.State.POWERED)
 	return true
 
@@ -414,6 +427,13 @@ func _fail_sink(runtime: SinkRuntimeState, request: DemandRequest) -> void:
 	request.assigned_generator_node_id = NOT_FOUND_ID
 	request.assigned_packet_id = NOT_FOUND_ID
 	_set_sink_state(runtime, SinkState.State.FAILED)
+
+
+func _powered_duration_for_delivery(tier: int) -> float:
+	var duration: float = timing.powered_duration
+	if _level_sim != null and "upgrade_service" in _level_sim and _level_sim.upgrade_service != null and _level_sim.upgrade_service.modifiers != null:
+		duration *= _level_sim.upgrade_service.modifiers.get_tier_powered_duration_multiplier(tier)
+	return duration
 
 
 func _cancel_request(request_id: int) -> void:

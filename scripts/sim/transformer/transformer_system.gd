@@ -114,7 +114,7 @@ func estimate_queue_wait(node_id: int, hypothetical_deadline: float, request_id:
 		"deadline": hypothetical_deadline,
 		"request_id": request_id,
 		"job_id": HYPOTHETICAL_JOB_ID_OFFSET + request_id,
-		"duration": TransformerTimingConfig.duration_for_input_tier(runtime.input_tier),
+		"duration": _hypothetical_processing_duration(runtime.input_tier, node_id),
 		"is_hypothetical": true,
 	})
 
@@ -174,6 +174,11 @@ func try_admit_packet(packet_id: int) -> bool:
 		return false
 
 	var duration: float = TransformerTimingConfig.duration_for_input_tier(runtime.input_tier)
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null and _sim.upgrade_service.modifiers != null:
+		duration = _sim.upgrade_service.modifiers.get_transformer_processing_duration(
+			runtime.input_tier,
+			transformer_node_id,
+		)
 	var job := TransformerJob.new(
 		_next_job_id,
 		packet_id,
@@ -524,3 +529,12 @@ func _sync_metrics(node_id: int) -> void:
 		if slot_job_id > 0:
 			active_count += 1
 	metrics.active_processing_count = active_count
+
+
+func _hypothetical_processing_duration(input_tier: int, transformer_node_id: int) -> float:
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null and _sim.upgrade_service.modifiers != null:
+		return _sim.upgrade_service.modifiers.get_transformer_processing_duration(
+			input_tier,
+			transformer_node_id,
+		)
+	return TransformerTimingConfig.duration_for_input_tier(input_tier)

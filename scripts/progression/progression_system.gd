@@ -108,19 +108,52 @@ func on_delivery_completed(request_id: int, _sink_node_id: int) -> void:
 	_emit_snapshot()
 
 
+func peek_current_reward_entry():
+	return _reward_queue.peek()
+
+
 func resolve_current_reward(choice_index: int) -> void:
 	if not active or _reward_queue.is_empty():
 		return
 	var entry = _reward_queue.peek()
 	if entry == null:
 		return
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null:
+		var candidates: Array = _sim.upgrade_service.get_candidates_for_entry(entry)
+		if choice_index < 0 or choice_index >= candidates.size():
+			return
+		var result: Dictionary = resolve_current_reward_by_upgrade_id(String(candidates[choice_index]))
+		if not result.get("ok", false):
+			return
+		return
+	_finalize_reward_resolution(entry, choice_index)
 
+
+func resolve_current_reward_by_upgrade_id(upgrade_id: String) -> Dictionary:
+	if not active or _reward_queue.is_empty():
+		return {"ok": false, "reason": "no_active_reward"}
+	var entry = _reward_queue.peek()
+	if entry == null:
+		return {"ok": false, "reason": "no_entry"}
+	if _sim == null or not ("upgrade_service" in _sim) or _sim.upgrade_service == null:
+		return {"ok": false, "reason": "no_upgrade_service"}
+
+	var result: Dictionary = _sim.upgrade_service.apply_selected_reward(upgrade_id, entry)
+	if not result.get("ok", false):
+		return result
+
+	_sim.upgrade_service.resolve_reward_completed(entry)
+	_finalize_reward_resolution(entry, upgrade_id)
+	return {"ok": true, "reason": ""}
+
+
+func _finalize_reward_resolution(entry, choice_value) -> void:
 	_resolved_reward_log.append({
 		"cycle_id": entry.cycle_id,
 		"milestone_id": entry.milestone_id,
 		"milestone_key": entry.milestone_key,
 		"reward_type": entry.reward_type,
-		"choice_index": choice_index,
+		"choice": choice_value,
 		"threshold": entry.threshold,
 	})
 
@@ -128,7 +161,7 @@ func resolve_current_reward(choice_index: int) -> void:
 	_triggered_milestone_keys.erase(entry.milestone_key)
 	_pending_key_set.erase(entry.milestone_key)
 	_reward_queue.pop_front()
-	reward_resolved.emit(entry.milestone_key, choice_index)
+	reward_resolved.emit(entry.milestone_key, choice_value)
 
 	var was_super: bool = entry.reward_type == RewardType.Type.SUPER
 	var resolved_cycle_index: int = entry.cycle_index
@@ -164,6 +197,8 @@ func to_dictionary() -> Dictionary:
 	}
 	if _reward_pause_active and _pause_snapshot != null:
 		data["pause_snapshot"] = _pause_snapshot.to_dictionary()
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null:
+		data["upgrade_state"] = _sim.upgrade_service.to_dictionary()
 	return data
 
 
@@ -206,6 +241,9 @@ func load_from_dictionary(data: Dictionary) -> bool:
 	else:
 		_pause_snapshot = null
 		_reward_pause_active = false
+
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null and data.has("upgrade_state"):
+		_sim.upgrade_service.load_from_dictionary(data["upgrade_state"])
 
 	_emit_snapshot()
 	return true

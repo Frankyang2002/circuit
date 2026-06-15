@@ -9,6 +9,7 @@ var ring: Line2D
 var _path_prev: Vector3i = Vector3i.ZERO
 var _path_next: Vector3i = Vector3i.ZERO
 var _has_path_context: bool = false
+var wire_style: int = 0
 
 const WirePathGeometry = preload("../../../scripts/sim/wire_path_geometry.gd")
 const VisualLayers = preload("../../../scripts/visual/visual_layers.gd")
@@ -68,6 +69,11 @@ func update_visuals() -> void:
 		draw_sheathed_line(grid_position, entity.grid_position)
 
 
+func set_wire_style(style: int) -> void:
+	wire_style = style
+	update_visuals()
+
+
 func set_path_context(prev_cell: Vector3i, next_cell: Vector3i) -> void:
 	_path_prev = prev_cell
 	_path_next = next_cell
@@ -79,10 +85,11 @@ func _draw_local_segment_toward(
 	core_color: Color = Color("#00B7C2"),
 	sheath_color: Color = Color("#003C42"),
 ) -> void:
+	var style := _style_colors()
 	var end := GridManager.grid_to_world(toward) - GridManager.grid_to_world(grid_position)
 	var sheath = Line2D.new()
-	sheath.width = WirePathGeometry.SHEATH_WIDTH
-	sheath.default_color = sheath_color
+	sheath.width = WirePathGeometry.SHEATH_WIDTH * style["width_mult"]
+	sheath.default_color = style["sheath"]
 	sheath.add_point(Vector2.ZERO)
 	sheath.add_point(end)
 	VisualLayers.apply_wire_child(sheath, VisualLayers.WIRE_LINE_SHEATH)
@@ -90,8 +97,8 @@ func _draw_local_segment_toward(
 	add_child(sheath)
 
 	var core = Line2D.new()
-	core.width = WirePathGeometry.CORE_WIDTH
-	core.default_color = core_color
+	core.width = WirePathGeometry.CORE_WIDTH * style["width_mult"]
+	core.default_color = style["core"]
 	core.add_point(Vector2.ZERO)
 	core.add_point(end)
 	VisualLayers.apply_wire_child(core, VisualLayers.WIRE_LINE_CORE)
@@ -105,11 +112,12 @@ func draw_sheathed_line(
 	core_color: Color = Color("#00B7C2"),
 	sheath_color: Color = Color("#003C42"),
 ) -> void:
+	var style := _style_colors()
 	var start = Vector2(0, 0)
 	var end = GridManager.grid_to_world(to) - GridManager.grid_to_world(from)
 	var sheath = Line2D.new()
-	sheath.width = WirePathGeometry.SHEATH_WIDTH
-	sheath.default_color = sheath_color
+	sheath.width = WirePathGeometry.SHEATH_WIDTH * style["width_mult"]
+	sheath.default_color = style["sheath"]
 	sheath.add_point(start)
 	sheath.add_point(end)
 	VisualLayers.apply_wire_child(sheath, VisualLayers.WIRE_LINE_SHEATH)
@@ -117,13 +125,27 @@ func draw_sheathed_line(
 	add_child(sheath)
 
 	var core = Line2D.new()
-	core.width = WirePathGeometry.CORE_WIDTH
-	core.default_color = core_color
+	core.width = WirePathGeometry.CORE_WIDTH * style["width_mult"]
+	core.default_color = style["core"]
 	core.add_point(start)
 	core.add_point(end)
 	VisualLayers.apply_wire_child(core, VisualLayers.WIRE_LINE_CORE)
 	lines.append(core)
 	add_child(core)
+
+
+func _style_colors() -> Dictionary:
+	if wire_style == 1:
+		return {
+			"core": Color("#FFB347"),
+			"sheath": Color("#5C3D1E"),
+			"width_mult": 1.25,
+		}
+	return {
+		"core": Color("#00B7C2"),
+		"sheath": Color("#003C42"),
+		"width_mult": 1.0,
+	}
 
 
 func update_connected_visuals() -> void:

@@ -1,59 +1,63 @@
 # Current Stage — Handoff
 
 **Last updated:** 2026-06-15  
-**Completed:** Stage 1 graph, Stage 2 placement, Stage 3 sink lifecycle, Stage 4 dispatch & routing, Stage 5 generator production, Stage 6 packet release & movement, Stage 7 merge arbitration & congestion metrics, Stage 8 topology preservation & transformer conversion, **Stage 9 progression foundation**  
-**Next:** Stage 10 (real upgrade effects and reward pools)
+**Completed:** Stage 1–9, **Stage 10 (real upgrade effects and reward pools)**  
+**Next:** Stage 11 (level loop, win/loss, spawn pacing, polished toolbar)
 
 ---
 
-## Stage 9 implemented
+## Stage 10 implemented
 
-### Progression core
-- `ProgressionSystem` with cumulative `total_progress`, cycle-relative milestone thresholds, reward queue, serialization
-- `ProgressionCycleConfig` / `ProgressionCycleLibrary` with full-library validation
-- Cycle-qualified milestone keys (`cycle_id:milestone_id`)
-- `cycle_entry_progress` guard prevents immediate next-cycle milestone triggers
-- Super reward resolves before cycle advance; queued rewards processed in threshold order
+### Upgrade stack (`scripts/upgrades/`)
+- Definitions, balance config, registry, state, inventory, modifiers
+- Demand-weighted deterministic `RewardGenerator` with persisted `RewardCandidateSet`
+- Transactional `UpgradeApplicationService` with rollback
+- `UpgradeService` facade wired into `LevelSimulation`
 
-### Delivery integration
-- `SinkSystem.delivery_completed` emitted only from `deliver_request()`
-- Wired in `LevelSimulation`; debug delivery does not grant progress
+### Wire model
+- Inventory measured in cardinal path length (`PathInterpolator.edge_length_cells`)
+- `GridGraphEdge.WireType` (`STANDARD`, `FAST`) serialized on edges
+- Split rules: upstream/continuation keep original type; branch uses selected type
+- No inventory refund on delete (MVP)
+- Fast wire distinct visual (amber core, wider stroke) on normal wire z-layer
 
-### Pause integration
-- `SimulationPauseSnapshot` captures game state + all five simulation `paused` flags
-- Snapshot captured once when reward queue goes 0→1; restored individually when queue empties
+### Speed and duration
+- Single `UpgradeModifiers` API for packet speed and production duration
+- Route scoring and packet movement share the same effective speed formula
+- Active generator/transformer jobs retain stored duration; future jobs use new modifiers
+- Tier powered duration applies on next successful delivery
 
-### UI
-- Top-centre `ProgressionHud` with `ProgressionBar` (tweened fill, super zoom-out) and `TickOverlay` absolute positioning
-- `RewardSelection` placeholder modal; `ProgressionHud` owns presentation, `ProgressionSystem` owns queue
+### Generators
+- Dedicated: `producible_tiers = [N]`, no universal penalty
+- Universal: all five tiers, `universal_generator_duration_multiplier = 1.25`
+- `PowerSource` default universal with distinct visual modulation
 
-### Legacy disabled
-- `GameManager.legacy_progression_enabled = false` gates old checkpoint flow
+### Rewards
+- `ProgressionSystem.resolve_current_reward_by_upgrade_id()` applies upgrade before resolving queue
+- Candidate sets owned by `UpgradeService.candidate_sets_by_milestone_key`
+- `RewardSelection` shows 1–3 real upgrade choices with metadata
+- Failed application keeps reward pending with same candidates
 
-### Initial cycles
-- Cycle 1: 0→100 (8 milestones + super)
-- Cycle 2: 100→250 (same normalized pattern, cycle-relative thresholds)
+### UX (minimal MVP)
+- `UpgradeToolsPanel` (top-right): wire placement, speed token, transformer/generator tokens
+- Speed token targeting: panel button + `U` key / click on generator or transformer
+- `InputManager` uses upgrade wire inventory when available
 
-## Stage 10 boundary (not implemented)
-
-- Real upgrade effects (generator speed, queue capacity, transformer buffers, packet speed, wire capacity, route scoring)
-- Reward pools and specialised generator bonuses
-- Dynamic congestion-aware rerouting
-- Polished UI, audio, tutorial, win/loss flow
-- Disk save/load I/O
+### Serialization (in-memory)
+- Progression save includes `upgrade_state` payload (levels, inventory, candidates, edge wire types)
+- No disk I/O
 
 ## Tests
 
 ```powershell
-& "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --headless --path "C:\Users\yangf\OneDrive\Documents\circuit\tests" -s res://run_tests.gd
+& "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --headless --path "C:\Users\yangf\OneDrive\Documents\circuit" -s res://tests/run_tests.gd
 ```
 
-**Last run:** 558 started / 558 completed, **0 failures**
+Added `tests/sim/test_upgrade_stage10.gd` covering wire cost, split types, modifiers, generators, rewards, and local assignments.
 
-Progression suites: config (16), system (22), pause (20), bar math (24), integration (15)
+## Stage 11 boundary (not implemented)
 
-## Tick ordering
-
-Frame: sinks → dispatcher → generator → transformer → packet fixed steps
-
-Per packet fixed step: transformer outputs → generator release → movement → transfers → transformer admissions → arrivals → cleanup
+- Sink spawning and escalating demand
+- Level start/end, failure limit, win/loss, restart
+- Final MVP run loop and reward cadence balancing
+- Polished player-facing toolbar (replace debug upgrade panel)

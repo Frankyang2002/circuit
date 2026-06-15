@@ -11,4 +11,8 @@ const BASE_DURATION_BY_TIER: Dictionary = {
 
 
 static func duration_for_input_tier(input_tier: int) -> float:
+	return base_duration_for_input_tier(input_tier)
+
+
+static func base_duration_for_input_tier(input_tier: int) -> float:
 	return float(BASE_DURATION_BY_TIER.get(input_tier, 0.0))

@@ -1,6 +1,6 @@
 extends RefCounted
 
-const TestSuiteRunner = preload("res://sim/test_suite_runner.gd")
+const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 var _runner: TestSuiteRunner
 
@@ -37,8 +37,7 @@ func _result() -> Dictionary:
 
 
 func _load_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var root_dir := tests_dir.path_join("../")
+	var root_dir := ProjectSettings.globalize_path("res://")
 	var graph_dir := root_dir.path_join("scripts/sim/graph/")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 	GridGraph = load(graph_dir.path_join("grid_graph.gd"))
@@ -378,11 +377,11 @@ func _run_estimator_tests() -> void:
 		var finder = RouteFinder.new()
 		_runner.assert_true(finder != null, "G41 finder loads")
 		var tests_dir := ProjectSettings.globalize_path("res://")
-		var route_finder_path := tests_dir.path_join("../scripts/sim/route/route_finder.gd")
+		var route_finder_path := ProjectSettings.globalize_path("res://scripts/sim/route/route_finder.gd")
 		var route_finder_text := FileAccess.get_file_as_string(route_finder_path)
 		_runner.assert_false(route_finder_text.contains("best_travel_bound"), "G41 pruning disabled")
 
-		var power_source_path := tests_dir.path_join("../scenes/Entities/PowerSource/power_source.gd")
+		var power_source_path := ProjectSettings.globalize_path("res://scenes/Entities/PowerSource/power_source.gd")
 		var power_source_text := FileAccess.get_file_as_string(power_source_path)
 		_runner.assert_false(power_source_text.contains("GridManager.add_entity"), "G40 legacy spawn disabled")
 	)

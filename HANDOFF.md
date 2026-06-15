@@ -13,8 +13,8 @@ register level generators/sinks. Do not touch demand/packets/production.
 Do not use Entity.input_entities/output_entities as authoritative topology.
 GridGraph must be level-owned, not an autoload.
 
-Test command:
-  godot --headless --path tests -s res://run_tests.gd
+Test command (from repository root; uses main project.godot so res:// resolves to production paths):
+  godot --headless --path . -s res://tests/run_tests.gd
 ```
 
 Prior chat: [Stage 1 + Stage 2 plan](f9ec0738-7c25-40d7-a091-91aba5eca0d6)

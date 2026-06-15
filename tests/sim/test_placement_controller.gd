@@ -39,8 +39,7 @@ func run_all() -> Dictionary:
 
 
 func _load_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var root_dir := tests_dir.path_join("../")
+	var root_dir := ProjectSettings.globalize_path("res://")
 	var graph_dir := root_dir.path_join("scripts/sim/graph/")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 
@@ -81,7 +80,7 @@ func _run_node_to_node_tests() -> void:
 	var result = sim.placement.commit_draft(draft)
 	_assert_true(result.ok, "P1 node to node commit")
 	_assert_eq(sim.graph.get_all_edge_ids().size(), 1, "P1 one logical edge")
-	_assert_eq(sim.placement.test_wire_inventory, 18, "P1 inventory decremented once per interior cell")
+	_assert_eq(sim.placement.test_wire_inventory, 17, "P1 inventory decremented by path length")
 
 
 func _run_wire_endpoint_tests() -> void:
@@ -201,7 +200,7 @@ func _run_delete_and_junction_tests() -> void:
 	var delete_result = sim.placement.delete_connection_at_cell(Vector3i(2, 0, 0))
 	_assert_true(delete_result.ok, "P7 delete interior cell removes edge")
 	_assert_eq(sim.graph.get_all_edge_ids().size(), 0, "P7 graph edge removed")
-	_assert_eq(sim.placement.test_wire_inventory, 23, "P7 inventory restored")
+	_assert_eq(sim.placement.test_wire_inventory, 20, "P7 inventory unchanged on delete")
 
 	var sim_b = _harness()
 	var gen = sim_b.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
@@ -225,7 +224,7 @@ func _run_delete_and_junction_tests() -> void:
 
 func _run_binding_tests() -> void:
 	var binding = GridGraphBinding.new()
-	var EntityScript = load(ProjectSettings.globalize_path("res://").path_join("../scenes/Entities/entity.gd"))
+	var EntityScript = load(ProjectSettings.globalize_path("res://scenes/Entities/entity.gd"))
 	var node = Node2D.new()
 	node.set_script(EntityScript)
 	binding.bind_node(1, node)

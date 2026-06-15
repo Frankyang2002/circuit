@@ -1,13 +1,19 @@
 extends RefCounted
 class_name RouteScorer
 
-const EnergyTier = preload("../energy/energy_tier.gd")
 const ProductionTimingConfig = preload("../generator/production_timing_config.gd")
 const QueueCostEstimator = preload("../generator/queue_cost_estimator.gd")
 const PacketMovementConfig = preload("../packet/packet_movement_config.gd")
 
 
-static func production_time_estimate(tier: int) -> float:
+static func production_time_estimate(
+	tier: int,
+	generator_node_id: int = -1,
+	modifiers = null,
+	is_universal: bool = false,
+) -> float:
+	if modifiers != null and generator_node_id > 0:
+		return modifiers.get_production_duration(tier, generator_node_id, is_universal)
 	return ProductionTimingConfig.duration_for_tier(tier)
 
 
@@ -17,7 +23,14 @@ static func edge_distance_cells(path: Array[Vector3i]) -> int:
 	return path.size() - 1
 
 
-static func edge_travel_time(path: Array[Vector3i], tier: int) -> float:
+static func edge_travel_time(
+	path: Array[Vector3i],
+	tier: int,
+	edge_id: int = -1,
+	modifiers = null,
+) -> float:
+	if modifiers != null:
+		return modifiers.get_edge_travel_time(path, tier, edge_id)
 	var distance: int = edge_distance_cells(path)
 	if distance < 0:
 		return INF
@@ -27,13 +40,18 @@ static func edge_travel_time(path: Array[Vector3i], tier: int) -> float:
 	return float(distance) / speed
 
 
-static func total_wire_travel_time(graph, edge_ids: Array[int], tier: int) -> float:
+static func total_wire_travel_time(
+	graph,
+	edge_ids: Array[int],
+	tier: int,
+	modifiers = null,
+) -> float:
 	var total: float = 0.0
 	for edge_id in edge_ids:
 		var edge = graph.get_edge(edge_id)
 		if edge == null:
 			return INF
-		total += edge_travel_time(edge.get_grid_path(), tier)
+		total += edge_travel_time(edge.get_grid_path(), tier, edge_id, modifiers)
 	return total
 
 
@@ -43,6 +61,8 @@ static func queue_start_delay(
 	request_deadline: float,
 	request_id: int,
 	required_tier: int,
+	modifiers = null,
+	generators = null,
 ) -> float:
 	if generator_system == null:
 		return 0.0
@@ -52,6 +72,8 @@ static func queue_start_delay(
 		request_deadline,
 		request_id,
 		required_tier,
+		modifiers,
+		generators,
 	)
 
 
@@ -59,5 +81,12 @@ static func total_score(
 	queue_start_delay: float,
 	required_tier: int,
 	wire_travel_time: float,
+	generator_node_id: int = -1,
+	modifiers = null,
+	is_universal: bool = false,
 ) -> float:
-	return queue_start_delay + production_time_estimate(required_tier) + wire_travel_time
+	return (
+		queue_start_delay
+		+ production_time_estimate(required_tier, generator_node_id, modifiers, is_universal)
+		+ wire_travel_time
+	)

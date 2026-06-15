@@ -1,0 +1,259 @@
+extends Node
+class_name UpgradeService
+
+const UpgradeDefaults = preload("upgrade_defaults.gd")
+const UpgradeBalanceConfig = preload("upgrade_balance_config.gd")
+const UpgradeState = preload("upgrade_state.gd")
+const UpgradeInventory = preload("upgrade_inventory.gd")
+const UpgradeModifiers = preload("upgrade_modifiers.gd")
+const UpgradeRegistry = preload("upgrade_registry.gd")
+const RewardGenerator = preload("reward_generator.gd")
+const RewardContextBuilder = preload("reward_context_builder.gd")
+const RewardWeightConfig = preload("reward_weight_config.gd")
+const RewardCandidateSet = preload("reward_candidate_set.gd")
+const UpgradeApplicationService = preload("upgrade_application_service.gd")
+const UpgradeSerialization = preload("upgrade_serialization.gd")
+const RewardType = preload("../progression/reward_type.gd")
+
+signal summary_changed()
+signal inventory_changed()
+signal placement_mode_changed(mode: String)
+
+var state: UpgradeState = UpgradeState.new()
+var inventory: UpgradeInventory = UpgradeInventory.new()
+var balance: UpgradeBalanceConfig = UpgradeBalanceConfig.new()
+var modifiers: UpgradeModifiers = UpgradeModifiers.new()
+var registry: UpgradeRegistry = UpgradeRegistry.new()
+var weight_config: RewardWeightConfig = RewardWeightConfig.new()
+
+var candidate_sets_by_milestone_key: Dictionary = {}
+var selected_upgrade_log: Array = []
+
+var _sim = null
+var _context_builder: RewardContextBuilder = RewardContextBuilder.new()
+var _reward_generator: RewardGenerator = RewardGenerator.new()
+var _application_service: UpgradeApplicationService = UpgradeApplicationService.new()
+
+var placement_mode: String = "none"
+var pending_transformer_direction: String = ""
+var pending_transformer_pair_tier: int = 0
+var pending_generator_tier: int = 0
+var speed_token_mode_active: bool = false
+
+
+func configure(level_simulation) -> void:
+	_sim = level_simulation
+	registry = UpgradeDefaults.build_registry()
+	modifiers.configure(state, balance, _sim.graph if _sim != null else null)
+	_application_service.configure(registry, state, inventory, balance, modifiers, _sim.graph if _sim != null else null)
+	if not inventory.inventory_changed.is_connected(_on_inventory_changed):
+		inventory.inventory_changed.connect(_on_inventory_changed)
+
+
+func ensure_candidates(milestone_key: String, reward_type: int) -> RefCounted:
+	if candidate_sets_by_milestone_key.has(milestone_key):
+		return candidate_sets_by_milestone_key[milestone_key]
+	var context = _context_builder.build(_sim, registry, state, inventory)
+	var set = _reward_generator.generate_candidates(
+		milestone_key,
+		reward_type,
+		registry,
+		context,
+		state,
+		weight_config,
+		state.reward_generation_counter,
+	)
+	state.reward_generation_counter += 1
+	candidate_sets_by_milestone_key[milestone_key] = set
+	return set
+
+
+func get_candidates_for_entry(entry) -> Array:
+	if entry == null:
+		return []
+	var set = ensure_candidates(entry.milestone_key, entry.reward_type)
+	return set.candidate_upgrade_ids.duplicate()
+
+
+func apply_selected_reward(upgrade_id: String, entry) -> Dictionary:
+	if entry == null:
+		return {"ok": false, "reason": "missing_entry"}
+	var set = candidate_sets_by_milestone_key.get(entry.milestone_key)
+	if set == null:
+		return {"ok": false, "reason": "missing_candidates"}
+	if not set.candidate_upgrade_ids.has(upgrade_id):
+		return {"ok": false, "reason": "invalid_candidate"}
+
+	var context = _context_builder.build(_sim, registry, state, inventory)
+	var def = registry.get_definition(upgrade_id)
+	if def != null and not def.repeatable and context.maxed_upgrade_ids.has(upgrade_id):
+		return {"ok": false, "reason": "maxed"}
+
+	var result: Dictionary = _application_service.apply(upgrade_id)
+	if not result.get("ok", false):
+		return result
+
+	selected_upgrade_log.append({
+		"milestone_key": entry.milestone_key,
+		"upgrade_id": upgrade_id,
+		"reward_type": entry.reward_type,
+	})
+	candidate_sets_by_milestone_key.erase(entry.milestone_key)
+	summary_changed.emit()
+	return result
+
+
+func resolve_reward_completed(entry) -> void:
+	if entry != null:
+		candidate_sets_by_milestone_key.erase(entry.milestone_key)
+
+
+func get_upgrade_summary() -> Dictionary:
+	return {
+		"standard_wire_length": inventory.standard_wire_length,
+		"fast_wire_length": inventory.fast_wire_length,
+		"production_speed_tokens": inventory.production_speed_tokens,
+		"generator_tokens_by_tier": inventory.generator_tokens_by_tier.duplicate(),
+		"generic_step_up_tokens": inventory.generic_step_up_tokens,
+		"generic_step_down_tokens": inventory.generic_step_down_tokens,
+		"universal_generator_tokens": inventory.universal_generator_tokens,
+		"tier_duration_levels": state.tier_duration_level.duplicate(),
+		"tier_packet_speed_levels": state.tier_packet_speed_level.duplicate(),
+		"global_production_speed_level": state.global_production_speed_level,
+		"global_packet_speed_level": state.global_packet_speed_level,
+		"local_speed_assignments": state.local_speed_token_count_by_node.duplicate(),
+		"placement_mode": placement_mode,
+		"speed_token_mode_active": speed_token_mode_active,
+	}
+
+
+func get_wire_length_available(wire_type: int) -> int:
+	return inventory.get_wire_length(wire_type)
+
+
+func export_edge_wire_types() -> Dictionary:
+	var out: Dictionary = {}
+	if _sim == null or _sim.graph == null:
+		return out
+	for edge_id in _sim.graph.get_all_edge_ids():
+		var edge = _sim.graph.get_edge(edge_id)
+		if edge != null and edge.has_method("get_wire_type"):
+			out[str(edge_id)] = edge.get_wire_type()
+	return out
+
+
+func import_edge_wire_types(data: Dictionary) -> void:
+	if _sim == null or _sim.graph == null:
+		return
+	for key in data.keys():
+		var edge = _sim.graph.get_edge(int(key))
+		if edge != null and edge.has_method("set_wire_type"):
+			edge.set_wire_type(int(data[key]))
+
+
+func on_infrastructure_registered(node_id: int) -> void:
+	state.register_infrastructure_node(node_id)
+
+
+func on_infrastructure_unregistered(node_id: int) -> void:
+	state.remove_infrastructure_node(node_id)
+
+
+func begin_speed_token_mode() -> void:
+	if inventory.production_speed_tokens <= 0:
+		return
+	speed_token_mode_active = true
+	placement_mode = "speed_token"
+	placement_mode_changed.emit(placement_mode)
+
+
+func cancel_placement_mode() -> void:
+	speed_token_mode_active = false
+	placement_mode = "none"
+	pending_transformer_direction = ""
+	pending_generator_tier = 0
+	placement_mode_changed.emit(placement_mode)
+
+
+func begin_wire_placement(wire_type: int) -> bool:
+	var available: int = inventory.get_wire_length(wire_type)
+	if available <= 0 and not _sim.placement.placement_debug_free_wires:
+		return false
+	placement_mode = "fast_wire" if wire_type == 1 else "standard_wire"
+	if _sim != null and _sim.placement != null:
+		_sim.placement.draft_wire_type = wire_type
+	placement_mode_changed.emit(placement_mode)
+	return true
+
+
+func begin_generator_placement(tier: int, universal: bool = false) -> bool:
+	if universal:
+		if inventory.universal_generator_tokens <= 0:
+			return false
+		placement_mode = "universal_generator"
+	else:
+		if inventory.get_generator_token_count(tier) <= 0:
+			return false
+		placement_mode = "dedicated_generator"
+		pending_generator_tier = tier
+	placement_mode_changed.emit(placement_mode)
+	return true
+
+
+func begin_transformer_placement(direction: String) -> bool:
+	if direction == "up" and inventory.generic_step_up_tokens <= 0:
+		return false
+	if direction == "down" and inventory.generic_step_down_tokens <= 0:
+		return false
+	pending_transformer_direction = direction
+	placement_mode = "transformer_%s" % direction
+	placement_mode_changed.emit(placement_mode)
+	return true
+
+
+func set_transformer_pair_tier(tier: int) -> void:
+	pending_transformer_pair_tier = tier
+
+
+func try_apply_speed_token(node_id: int) -> Dictionary:
+	if not speed_token_mode_active or inventory.production_speed_tokens <= 0:
+		return {"ok": false, "reason": "no_tokens"}
+	if _sim == null:
+		return {"ok": false, "reason": "no_sim"}
+	if not _is_valid_speed_token_target(node_id):
+		return {"ok": false, "reason": "invalid_target"}
+	var count: int = state.get_local_speed_token_count(node_id)
+	if count >= balance.max_local_speed_tokens_per_building:
+		return {"ok": false, "reason": "cap_reached"}
+	inventory.production_speed_tokens -= 1
+	state.add_local_speed_token(node_id)
+	inventory.inventory_changed.emit()
+	modifiers.configure(state, balance, _sim.graph)
+	summary_changed.emit()
+	if inventory.production_speed_tokens <= 0:
+		cancel_placement_mode()
+	return {"ok": true, "reason": ""}
+
+
+func _is_valid_speed_token_target(node_id: int) -> bool:
+	if _sim == null or _sim.graph == null:
+		return false
+	var node = _sim.graph.get_node(node_id)
+	if node == null:
+		return false
+	var kind = node.get_kind()
+	const GraphNodeKind = preload("../sim/graph/graph_node_kind.gd")
+	return kind == GraphNodeKind.Kind.GENERATOR or kind == GraphNodeKind.Kind.TRANSFORMER
+
+
+func to_dictionary() -> Dictionary:
+	return UpgradeSerialization.to_dictionary(self)
+
+
+func load_from_dictionary(data: Dictionary) -> bool:
+	return UpgradeSerialization.load_into(self, data)
+
+
+func _on_inventory_changed() -> void:
+	inventory_changed.emit()
+	summary_changed.emit()

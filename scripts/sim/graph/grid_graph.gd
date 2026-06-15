@@ -129,6 +129,7 @@ func add_edge(
 	from_node_id: int,
 	to_node_id: int,
 	grid_path: Array[Vector3i],
+	wire_type: int = 0,
 ) -> RefCounted:
 	var validation := _validate_edge_add(from_node_id, to_node_id, grid_path, NOT_FOUND_ID)
 	if not validation.ok:
@@ -136,7 +137,7 @@ func add_edge(
 
 	var edge_id := _next_edge_id
 	_next_edge_id += 1
-	_commit_edge(edge_id, from_node_id, to_node_id, _duplicate_path(grid_path))
+	_commit_edge(edge_id, from_node_id, to_node_id, _duplicate_path(grid_path), wire_type)
 
 	var result := GraphOpResult.success(GraphOpResult.Code.OK, "Edge added.")
 	result.edge_id = edge_id
@@ -502,6 +503,7 @@ func validate_split_and_add_edge(
 	direction: SplitDirection,
 	external_node_id: int,
 	new_edge_path: Array[Vector3i],
+	branch_wire_type: int = -1,
 ) -> GraphOpResult:
 	return _evaluate_split_and_add(
 		existing_edge_id,
@@ -510,6 +512,7 @@ func validate_split_and_add_edge(
 		external_node_id,
 		new_edge_path,
 		false,
+		branch_wire_type,
 	)
 
 
@@ -519,6 +522,7 @@ func split_and_add_edge(
 	direction: SplitDirection,
 	external_node_id: int,
 	new_edge_path: Array[Vector3i],
+	branch_wire_type: int = -1,
 ) -> GraphOpResult:
 	return _evaluate_split_and_add(
 		existing_edge_id,
@@ -527,6 +531,7 @@ func split_and_add_edge(
 		external_node_id,
 		new_edge_path,
 		true,
+		branch_wire_type,
 	)
 
 
@@ -537,6 +542,7 @@ func _evaluate_split_and_add(
 	external_node_id: int,
 	new_edge_path: Array[Vector3i],
 	commit: bool,
+	branch_wire_type: int = -1,
 ) -> GraphOpResult:
 	var plan := _plan_edge_split(existing_edge_id, split_cell)
 	if not plan.get("ok", false):
@@ -649,9 +655,21 @@ func _evaluate_split_and_add(
 		_incoming[junction_id] = [] as Array[int]
 		_next_node_id += 1
 
+	var original_edge = _edges.get(existing_edge_id)
+	var original_wire_type: int = 0
+	if original_edge != null and original_edge.has_method("get_wire_type"):
+		original_wire_type = int(original_edge.get_wire_type())
+	var resolved_branch_type: int = branch_wire_type if branch_wire_type >= 0 else 0
+
 	_update_edge_in_place(existing_edge_id, from_node_id, junction_id, path_a)
-	_commit_edge(continuation_edge_id, junction_id, to_node_id, path_b)
-	_commit_edge(branch_edge_id, new_from_id, new_to_id, _duplicate_path(new_edge_path))
+	_commit_edge(continuation_edge_id, junction_id, to_node_id, path_b, original_wire_type)
+	_commit_edge(
+		branch_edge_id,
+		new_from_id,
+		new_to_id,
+		_duplicate_path(new_edge_path),
+		resolved_branch_type,
+	)
 
 	_suppress_topology_revision_bump = false
 	_bump_topology_revision()
@@ -1116,13 +1134,14 @@ func _commit_edge(
 	from_node_id: int,
 	to_node_id: int,
 	path: Array[Vector3i],
+	wire_type: int = 0,
 ) -> void:
 	if not _outgoing.has(from_node_id):
 		_outgoing[from_node_id] = [] as Array[int]
 	if not _incoming.has(to_node_id):
 		_incoming[to_node_id] = [] as Array[int]
 
-	var edge = GridGraphEdge.new(edge_id, from_node_id, to_node_id, path)
+	var edge = GridGraphEdge.new(edge_id, from_node_id, to_node_id, path, wire_type)
 	_edges[edge_id] = edge
 	_outgoing[from_node_id].append(edge_id)
 	_incoming[to_node_id].append(edge_id)

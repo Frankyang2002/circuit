@@ -19,6 +19,7 @@ const TransformerRegistry = preload("transformer/transformer_registry.gd")
 const TransformerSystem = preload("transformer/transformer_system.gd")
 const ProgressionSystem = preload("../progression/progression_system.gd")
 const ProgressionDefaults = preload("../progression/progression_defaults.gd")
+const UpgradeService = preload("../upgrades/upgrade_service.gd")
 
 var graph: GridGraph
 var binding: GridGraphBinding
@@ -31,6 +32,7 @@ var packet_system: PacketSystem
 var transformers: TransformerRegistry
 var transformer_system: TransformerSystem
 var progression_system: ProgressionSystem
+var upgrade_service: UpgradeService
 
 
 func _ready() -> void:
@@ -57,11 +59,16 @@ func _ready() -> void:
 	progression_system = ProgressionSystem.new()
 	progression_system.name = "ProgressionSystem"
 	add_child(progression_system)
+	upgrade_service = UpgradeService.new()
+	upgrade_service.name = "UpgradeService"
+	add_child(upgrade_service)
 	generator_system.configure(self)
 	dispatcher.configure(self)
 	packet_system.configure(self)
 	transformer_system.configure(self)
+	upgrade_service.configure(self)
 	progression_system.configure(self, ProgressionDefaults.build_default_library())
+	sinks.configure(self)
 	sinks.sink_failed.connect(_on_sink_failed)
 	sinks.delivery_completed.connect(progression_system.on_delivery_completed)
 	GridManager.register_level_simulation(self)
@@ -281,10 +288,12 @@ func unregister_infrastructure(entity: Entity) -> void:
 				sinks.unregister_sink(node_id)
 			elif node.get_kind() == GraphNodeKind.Kind.GENERATOR:
 				_handle_generator_unavailable(node_id, "generator_unregistered")
+				upgrade_service.on_infrastructure_unregistered(node_id)
 				generators.unregister_generator(node_id)
 				notify_generators_changed()
 			elif node.get_kind() == GraphNodeKind.Kind.TRANSFORMER:
 				_handle_transformer_unavailable(node_id, "transformer_unregistered")
+				upgrade_service.on_infrastructure_unregistered(node_id)
 				transformers.unregister_transformer(node_id)
 				notify_transformers_changed()
 	binding.unbind_node(node_id)
@@ -320,6 +329,7 @@ func _register_transformer_entity(node_id: int, entity: Entity) -> void:
 		output_tier = entity.output_tier
 	transformers.register_transformer(node_id, input_tier, output_tier)
 	transformer_system.on_transformer_registered(node_id)
+	upgrade_service.on_infrastructure_registered(node_id)
 	notify_transformers_changed()
 
 
@@ -341,10 +351,18 @@ func _handle_transformer_unavailable(node_id: int, reason: String) -> void:
 
 func _register_generator_entity(node_id: int, entity: Entity) -> void:
 	var slot_count: int = 1
+	var is_universal: bool = false
+	var dedicated_tier: int = 1
 	if entity is PowerSource:
 		slot_count = maxi(1, entity.production_slot_count)
-	generators.register_generator(node_id, EnergyTier.all_tiers(), true, slot_count)
+		is_universal = entity.is_universal
+		dedicated_tier = maxi(1, entity.supply_tier)
+	if is_universal:
+		generators.register_universal_generator(node_id, true, slot_count)
+	else:
+		generators.register_dedicated_generator(node_id, dedicated_tier, true, slot_count)
 	generator_system.on_generator_registered(node_id, slot_count)
+	upgrade_service.on_infrastructure_registered(node_id)
 	notify_generators_changed()
 
 

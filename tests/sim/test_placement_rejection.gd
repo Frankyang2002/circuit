@@ -1,6 +1,6 @@
 extends RefCounted
 
-const TestSuiteRunner = preload("res://sim/test_suite_runner.gd")
+const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 var _runner: TestSuiteRunner
 
@@ -38,8 +38,7 @@ func _result() -> Dictionary:
 
 
 func _load_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var root_dir := tests_dir.path_join("../")
+	var root_dir := ProjectSettings.globalize_path("res://")
 	var graph_dir := root_dir.path_join("scripts/sim/graph/")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 
@@ -237,13 +236,13 @@ func _run_inventory_change_tests() -> void:
 		var commit = sim.placement.commit_draft(draft)
 		_runner.assert_result_not_null(commit, "RJ10 commit returns result")
 		_runner.assert_true(commit.ok, "RJ10 commit succeeds")
-		_runner.assert_eq(sim.placement.test_wire_inventory, before - 2, "RJ10 inventory decremented on commit")
+		_runner.assert_eq(sim.placement.test_wire_inventory, before - 3, "RJ10 inventory decremented by path length")
 
 		var edge_id = commit.edge_id
 		var delete_result = sim.placement.delete_connection_at_cell(Vector3i(1, 0, 0))
 		_runner.assert_result_not_null(delete_result, "RJ11 delete returns result")
 		_runner.assert_true(delete_result.ok, "RJ11 delete succeeds")
-		_runner.assert_eq(sim.placement.test_wire_inventory, before, "RJ11 inventory restored on delete")
+		_runner.assert_eq(sim.placement.test_wire_inventory, before - 3, "RJ11 inventory not refunded on delete")
 		_runner.assert_eq(delete_result.edge_id, edge_id, "RJ11 deleted edge id tracked")
 	)
 

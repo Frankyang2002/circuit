@@ -16,4 +16,8 @@ const SPEED_BY_TIER: Dictionary = {
 
 
 static func speed_cells_per_second(tier: int) -> float:
+	return base_speed_cells_per_second(tier)
+
+
+static func base_speed_cells_per_second(tier: int) -> float:
 	return float(SPEED_BY_TIER.get(tier, 1.0))

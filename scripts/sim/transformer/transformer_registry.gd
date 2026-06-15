@@ -86,6 +86,14 @@ func set_configuration(node_id: int, input_tier: int, output_tier: int) -> void:
 	_bump_revision()
 
 
+func get_transformer_node_ids() -> Array[int]:
+	var ids: Array[int] = []
+	for node_id in _transformers.keys():
+		ids.append(int(node_id))
+	ids.sort()
+	return ids
+
+
 func get_runtime(node_id: int) -> TransformerRuntimeState:
 	return _transformers.get(node_id)
 

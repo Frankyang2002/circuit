@@ -99,7 +99,7 @@ func enqueue_for_request(
 	var request = _sim.sinks.get_request(request_id)
 	if request == null:
 		return false
-	var duration: float = ProductionTimingConfig.duration_for_tier(required_energy_tier, runtime)
+	var duration: float = _production_duration_for_job(required_energy_tier, runtime)
 	var job := ProductionJob.new(
 		_next_job_id,
 		request_id,
@@ -396,3 +396,13 @@ func _on_request_became_terminal(request_id: int, _final_state: int) -> void:
 func _bump_availability() -> void:
 	_availability_revision += 1
 	availability_changed.emit()
+
+
+func _production_duration_for_job(tier: int, runtime) -> float:
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null and _sim.upgrade_service.modifiers != null:
+		return _sim.upgrade_service.modifiers.get_production_duration(
+			tier,
+			runtime.generator_node_id,
+			runtime.is_universal,
+		)
+	return ProductionTimingConfig.duration_for_tier(tier, runtime)

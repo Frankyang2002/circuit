@@ -1,6 +1,6 @@
 extends RefCounted
 
-const TestSuiteRunner = preload("res://sim/test_suite_runner.gd")
+const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 var _runner: TestSuiteRunner
 
@@ -34,8 +34,7 @@ func _result() -> Dictionary:
 
 
 func _load_scripts() -> void:
-	var tests_dir := ProjectSettings.globalize_path("res://")
-	var root_dir := tests_dir.path_join("../")
+	var root_dir := ProjectSettings.globalize_path("res://")
 	var graph_dir := root_dir.path_join("scripts/sim/graph/")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 
@@ -121,7 +120,7 @@ func _run_branch_delete_tests() -> void:
 		var delete_branch = sim.placement.delete_connection_at_cell(Vector3i(3, 1, 0))
 		_runner.assert_result_not_null(delete_branch, "BD3 delete branch returns result")
 		_runner.assert_true(delete_branch.ok, "BD3 delete branch succeeds")
-		_runner.assert_eq(sim.placement.test_wire_inventory, inventory_before + 1, "BD3 branch delete refunds one wire")
+		_runner.assert_eq(sim.placement.test_wire_inventory, inventory_before, "BD3 branch delete does not refund wire")
 		_runner.assert_eq(sim.graph.get_all_edge_ids().size(), 2, "BD3 two trunk fragments remain")
 
 		var sim_b = _harness()

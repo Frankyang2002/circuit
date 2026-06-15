@@ -11,6 +11,8 @@ static func estimate_queue_start_delay(
 	hypothetical_deadline: float,
 	hypothetical_request_id: int,
 	required_energy_tier: int,
+	modifiers = null,
+	generators = null,
 ) -> float:
 	if generator_system == null:
 		return 0.0
@@ -53,7 +55,12 @@ static func estimate_queue_start_delay(
 		"deadline": hypothetical_deadline,
 		"request_id": hypothetical_request_id,
 		"job_id": 1_000_000_000 + hypothetical_request_id,
-		"duration": ProductionTimingConfig.duration_for_tier(required_energy_tier),
+		"duration": _hypothetical_job_duration(
+			required_energy_tier,
+			generator_node_id,
+			modifiers,
+			generators,
+		),
 		"is_hypothetical": true,
 	})
 
@@ -77,3 +84,20 @@ static func estimate_queue_start_delay(
 		slot_available[earliest_slot] = earliest_time + float(entry["duration"])
 
 	return 0.0
+
+
+static func _hypothetical_job_duration(
+	tier: int,
+	generator_node_id: int,
+	modifiers = null,
+	generators = null,
+) -> float:
+	if modifiers != null and generators != null and generator_node_id > 0:
+		var runtime = generators.get_runtime(generator_node_id)
+		if runtime != null:
+			return modifiers.get_production_duration(
+				tier,
+				generator_node_id,
+				runtime.is_universal,
+			)
+	return ProductionTimingConfig.duration_for_tier(tier)
