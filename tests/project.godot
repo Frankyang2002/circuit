@@ -1,0 +1,10 @@
+; Minimal Godot project for headless graph tests only.
+; Run from repository root:
+;   godot --headless --path tests -s res://run_tests.gd
+
+config_version=5
+
+[application]
+
+config/name="circuit-graph-tests"
+config/features=PackedStringArray("4.6")
