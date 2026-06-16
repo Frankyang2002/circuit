@@ -1,5 +1,6 @@
 extends Node
 
+# Spatial grid and entity parenting. Starting generator/sinks are placed by RunDirector only.
 
 # ------ Object Scenes ------- #
 var PowerSourceScene = preload("res://scenes/Entities/PowerSource/PowerSource.tscn")
@@ -11,25 +12,52 @@ const VisualLayers = preload("../scripts/visual/visual_layers.gd")
 const TierVisuals = preload("../scripts/visual/tier_visuals.gd")
 
 @export var cell_size := Vector2(64, 64)
-@export var draw_range := Vector2i(19,10)
+@export var draw_range := Vector2i(11, 7)
 var grid: Dictionary = {}
 var effective_radius = 16
 var _level_simulation = null
 
+signal field_expanded(new_draw_range: Vector2i)
+
 # ------- Ready --------
 func _ready() -> void:
+	print("GridManager: starting grid initialization")
 	initialize_grid()
-	var starter_generator:PowerSource = PowerSourceScene.instantiate()
-	add_entity(Vector3i(0,0,GameState.BASE),starter_generator)
-	starter_generator.set_tier(3)
+	print("GridManager: grid initialized")
 
-func initialize_grid():
-	var middle = draw_range/2.0
-	for x in range(-middle.x, int(middle.x) + 1):
-		for y in range(-middle.y, int(middle.y) + 1):
-			grid[Vector3i(x,y,GameState.BELOW)] = {}
-			grid[Vector3i(x,y,GameState.BASE)] = {}
-			grid[Vector3i(x,y,GameState.ABOVE)] = {}
+func initialize_grid() -> void:
+	grid.clear()
+
+	var half_width: int = draw_range.x / 2
+	var half_height: int = draw_range.y / 2
+
+	for x in range(-half_width, half_width + 1):
+		for y in range(-half_height, half_height + 1):
+			grid[Vector3i(x, y, GameState.BELOW)] = {}
+			grid[Vector3i(x, y, GameState.BASE)] = {}
+			grid[Vector3i(x, y, GameState.ABOVE)] = {}
+
+
+func get_half_extents() -> Vector2i:
+	return Vector2i(draw_range.x / 2, draw_range.y / 2)
+
+
+func expand_field(width_add: int, height_add: int) -> void:
+	if width_add <= 0 and height_add <= 0:
+		return
+	draw_range.x += maxi(0, width_add)
+	draw_range.y += maxi(0, height_add)
+	var half_width: int = draw_range.x / 2
+	var half_height: int = draw_range.y / 2
+	for x in range(-half_width, half_width + 1):
+		for y in range(-half_height, half_height + 1):
+			for layer in [GameState.BELOW, GameState.BASE, GameState.ABOVE]:
+				var cell := Vector3i(x, y, layer)
+				if not grid.has(cell):
+					grid[cell] = {}
+	field_expanded.emit(draw_range)
+	if _level_simulation != null and _level_simulation.has_method("refresh_grid_bounds"):
+		_level_simulation.refresh_grid_bounds()
 
 # ------- Position Conversions --------
 # Converts global position into grid position
@@ -65,14 +93,7 @@ func add_entity(grid_position: Vector3i, entity:Entity):
 	entity.global_position = grid_to_world(grid_position)
 	entity.is_placed = true
 
-	if entity.entity_sprite != null and entity.entity_sprite.texture != null:
-		if entity is PowerSource:
-			TierVisuals.apply_generator_sprite(entity.entity_sprite, entity.supply_tier)
-		elif entity is PowerSink:
-			TierVisuals.apply_sink_sprite(entity.entity_sprite, entity.demand_tier)
-		elif entity is Transformer:
-			var is_up: bool = entity.output_tier > entity.input_tier
-			TierVisuals.apply_transformer_sprite(entity.entity_sprite, is_up)
+	_refresh_entity_visual(entity)
 	
 	# Game State needs information on souces, sinks, power etc 
 	# so that they can use signals instead of using inbuilt godot signals which are annoying to deal with
@@ -89,6 +110,22 @@ func add_entity(grid_position: Vector3i, entity:Entity):
 
 	if _level_simulation != null and not (entity is Wire) and entity.get_script() != JunctionMarkerScript:
 		_level_simulation.register_infrastructure(entity)
+
+
+func _refresh_entity_visual(entity: Entity) -> void:
+	if entity is PowerSource:
+		if entity.has_method("_refresh_sprite_when_ready"):
+			entity._refresh_sprite_when_ready()
+		elif entity.is_node_ready() and entity.has_method("update_sprite"):
+			entity.update_sprite()
+		return
+	if entity.entity_sprite == null or entity.entity_sprite.texture == null:
+		return
+	if entity is PowerSink:
+		TierVisuals.apply_sink_sprite(entity.entity_sprite, entity.demand_tier)
+	elif entity is Transformer:
+		var is_up: bool = entity.output_tier > entity.input_tier
+		TierVisuals.apply_transformer_sprite(entity.entity_sprite, is_up)
 
 
 func _apply_entity_layer(entity: Entity) -> void:
@@ -132,6 +169,41 @@ func remove_entity(object:Entity):
 		grid[object.grid_position].erase("Power")
 	else:
 		grid[object.grid_position].erase("Infrastructure")
+
+
+func clear_infrastructure(level_simulation = null) -> void:
+	var removable: Array = []
+	for cell in grid.keys():
+		var entities: Dictionary = grid[cell]
+		if entities.has("Infrastructure"):
+			var entity = entities["Infrastructure"]
+			if entity != null:
+				removable.append(entity)
+		if entities.has("Power"):
+			var power = entities["Power"]
+			if power != null:
+				removable.append(power)
+	for entity in removable:
+		if level_simulation != null and entity is Entity:
+			level_simulation.unregister_infrastructure(entity)
+		if entity is PowerSource:
+			GameState.sources.erase(entity)
+		elif entity is PowerSink:
+			GameState.sinks.erase(entity)
+		elif entity is Transformer:
+			GameState.transformers.erase(entity)
+		elif entity is Power:
+			GameState.powers.erase(entity)
+		if entity != null:
+			GameState.id_map.erase(entity.get_instance_id())
+			remove_entity(entity)
+			if is_instance_valid(entity):
+				entity.queue_free()
+	GameState.sources.clear()
+	GameState.sinks.clear()
+	GameState.transformers.clear()
+	GameState.powers.clear()
+	GameState.id_map.clear()
 	
 func remove_intention(object:Power):
 	grid[object.grid_position].erase("Intention")
@@ -141,6 +213,8 @@ func get_grid() -> Dictionary:
 	return grid
 
 func get_intention(position:Vector3i) -> Power:
+	if not grid.has(position):
+		return null
 	var entities:Dictionary = grid[position]
 	if entities.has("Intention"):
 		return grid[position]["Intention"]
@@ -149,6 +223,8 @@ func get_intention(position:Vector3i) -> Power:
 		
 
 func get_power(position:Vector3i) -> Power:
+	if not grid.has(position):
+		return null
 	var entities:Dictionary = grid[position]
 	if entities.has("Power"):
 		return grid[position]["Power"]

@@ -1,4 +1,6 @@
 extends RefCounted
+## Builds deterministic reward candidate sets from registry, demand context, and weights.
+## Candidate persistence is owned by UpgradeService.candidate_sets_by_milestone_key.
 class_name RewardGenerator
 
 const RewardType = preload("../progression/reward_type.gd")
@@ -197,6 +199,7 @@ func _weighted_pick(
 		return pool[rng.randi_range(0, pool.size() - 1)]
 	var roll: float = rng.randf() * total
 	var accum: float = 0.0
+	# Tier weights use current sink-demand distribution from RewardContextBuilder.
 	for i in range(pool.size()):
 		accum += weights[i]
 		if roll <= accum:

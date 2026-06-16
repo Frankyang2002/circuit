@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="RunConfig" load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/run/run_config.gd" id="1"]
+[ext_resource type="Resource" path="res://resources/run/starting_sink_a.tres" id="2"]
+[ext_resource type="Resource" path="res://resources/run/starting_sink_b.tres" id="3"]
+[ext_resource type="Resource" path="res://resources/run/phase_01.tres" id="4"]
+[ext_resource type="Resource" path="res://resources/run/phase_02.tres" id="5"]
+[ext_resource type="Resource" path="res://resources/run/phase_03.tres" id="6"]
+[ext_resource type="Resource" path="res://resources/run/phase_04.tres" id="7"]
+
+[resource]
+script = ExtResource("1")
+config_id = "mvp"
+failure_limit = 5
+starting_standard_wire = 20
+starting_fast_wire = 0
+run_seed = 1337
+failed_sink_cleanup_delay = 2.0
+min_building_distance = 2
+min_starting_infrastructure_distance = 2
+final_progression_cycle_id = "cycle_02"
+starting_generator_cell_x = 0
+starting_generator_cell_y = 0
+starting_generator_cell_layer = 0
+starting_sinks = [ExtResource("2"), ExtResource("3")]
+phases = [ExtResource("4"), ExtResource("5"), ExtResource("6"), ExtResource("7")]

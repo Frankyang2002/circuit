@@ -4,10 +4,13 @@ class_name PowerSource
 
 const VisualLayers = preload("../../../scripts/visual/visual_layers.gd")
 const TierVisuals = preload("../../../scripts/visual/tier_visuals.gd")
+const UNIVERSAL_GENERATOR_TEXTURE := preload("res://assets/universal_generator/universal_generator.png")
 
 var supply_tier: int = 1
 var production_slot_count: int = 1
 var is_universal: bool = true
+var universal_texture: Texture2D
+var universal_scale: Vector2 = Vector2(1.15, 1.15)
 
 @onready var sprite: Sprite2D = $Sprite2D
 @onready var label: Label = get_node_or_null("Label")
@@ -31,7 +34,7 @@ func _ready() -> void:
 		label = get_node_or_null("Label") as Label
 	entity_sprite = sprite
 	VisualLayers.apply_building_root(self)
-	update_sprite()
+	_refresh_sprite_when_ready()
 	if label != null:
 		VisualLayers.apply_debug_label(label)
 	_refresh_debug_label()
@@ -45,24 +48,52 @@ func _process(delta: float) -> void:
 	_refresh_debug_label()
 
 
-func set_tier(value: int) -> void:
-	supply_tier = maxi(1, mini(5, value))
+func configure_generator_visual(universal: bool, tier: int = 1) -> void:
+	is_universal = universal
+	if universal:
+		supply_tier = 0
+	else:
+		supply_tier = maxi(1, mini(5, tier))
+	_refresh_sprite_when_ready()
+
+
+func _refresh_sprite_when_ready() -> void:
+	if sprite == null:
+		sprite = get_node_or_null("Sprite2D") as Sprite2D
+	if sprite == null:
+		return
 	update_sprite()
 
 
+func set_tier(value: int) -> void:
+	if is_universal:
+		return
+	supply_tier = maxi(1, mini(5, value))
+	_refresh_sprite_when_ready()
+
+
 func update_sprite() -> void:
+	if sprite == null:
+		return
+
+	_reset_sprite_visuals()
 	if is_universal:
 		_apply_universal_sprite()
 	else:
 		TierVisuals.apply_generator_sprite(sprite, supply_tier)
 
+func _reset_sprite_visuals() -> void:
+	sprite.modulate = Color.WHITE
+	sprite.self_modulate = Color.WHITE
+	sprite.scale = Vector2.ONE
+	sprite.rotation = 0.0
 
 func _apply_universal_sprite() -> void:
-	if sprite == null:
-		return
-	sprite.modulate = Color(0.85, 0.75, 1.0, 1.0)
-	sprite.scale = Vector2(1.15, 1.15)
-	TierVisuals.apply_generator_sprite(sprite, 3)
+	if universal_texture == null:
+		universal_texture = UNIVERSAL_GENERATOR_TEXTURE
+	sprite.texture = universal_texture
+	sprite.modulate = Color.WHITE
+	TierVisuals.fit_sprite_to_cell(sprite, TierVisuals.BUILDING_TARGET_PIXELS)
 
 
 func bind_simulation_proxy(simulation, node_id: int) -> void:

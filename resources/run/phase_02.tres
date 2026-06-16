@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="SpawnPhaseConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/run/spawn_phase_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+phase_id = "phase_02"
+trigger_type = 1
+progress_threshold = 50
+tier_1_weight = 0.7
+tier_2_weight = 0.3
+active_sink_cap = 8
+spawn_interval_min = 8.0
+spawn_interval_max = 14.0

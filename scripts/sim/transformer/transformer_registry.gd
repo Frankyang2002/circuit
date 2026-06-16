@@ -118,5 +118,10 @@ static func _is_valid_configuration(input_tier: int, output_tier: int) -> bool:
 	return absi(output_tier - input_tier) == 1
 
 
+func clear() -> void:
+	_transformers.clear()
+	_bump_revision()
+
+
 func _bump_revision() -> void:
 	_revision += 1

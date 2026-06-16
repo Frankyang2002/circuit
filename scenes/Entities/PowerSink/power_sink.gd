@@ -6,6 +6,11 @@ const TierVisuals = preload("../../../scripts/visual/tier_visuals.gd")
 
 var demand_tier: int = 1
 
+var configured_initial_powered_duration: float = -1.0
+var configured_grace_period: float = -1.0
+var is_starting_sink: bool = false
+var awaiting_spawn_activation: bool = false
+
 @onready var visual_root: Node2D = get_node_or_null("VisualRoot") as Node2D
 @onready var sprite: Sprite2D = _resolve_sprite()
 @onready var label: Label = get_node_or_null("Label")
@@ -15,6 +20,9 @@ var _sink_node_id: int = -1
 var _debug_refresh_accum: float = 0.0
 var _signals_connected: bool = false
 var _receive_tween: Tween = null
+var _spawn_tween: Tween = null
+var _normal_visual_position: Vector2 = Vector2.ZERO
+var _normal_visual_scale: Vector2 = Vector2.ONE
 
 const DEBUG_REFRESH_INTERVAL: float = 0.25
 
@@ -32,6 +40,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_kill_receive_tween()
+	_kill_spawn_tween()
 	if _sim != null and _sim.sinks != null and _signals_connected:
 		if _sim.sinks.request_delivered.is_connected(_on_request_delivered):
 			_sim.sinks.request_delivered.disconnect(_on_request_delivered)
@@ -62,12 +71,53 @@ func play_receive_power_animation() -> void:
 	if visual_root == null:
 		return
 	_kill_receive_tween()
-	visual_root.scale = Vector2.ONE
+	visual_root.scale = _normal_visual_scale
 	_receive_tween = create_tween()
 	_receive_tween.set_trans(Tween.TRANS_LINEAR)
 	_receive_tween.tween_property(visual_root, "scale", Vector2(1.18, 1.18), 0.08)
 	_receive_tween.tween_property(visual_root, "scale", Vector2(0.94, 0.94), 0.08)
-	_receive_tween.tween_property(visual_root, "scale", Vector2.ONE, 0.10)
+	_receive_tween.tween_property(visual_root, "scale", _normal_visual_scale, 0.10)
+
+
+func prepare_spawn_animation() -> void:
+	_ensure_visual_hierarchy()
+	if visual_root == null:
+		return
+	_normal_visual_position = visual_root.position
+	_normal_visual_scale = Vector2.ONE
+	visual_root.position = _normal_visual_position + Vector2(0.0, 10.0)
+	visual_root.scale = Vector2(0.01, 0.01)
+
+
+func play_spawn_animation(on_complete: Callable = Callable()) -> void:
+	_ensure_visual_hierarchy()
+	if visual_root == null:
+		if on_complete.is_valid():
+			on_complete.call()
+		return
+	_kill_spawn_tween()
+	if _normal_visual_scale.length_squared() < 0.25:
+		_normal_visual_scale = Vector2.ONE
+	visual_root.position = _normal_visual_position + Vector2(0.0, 10.0)
+	visual_root.scale = Vector2(0.01, 0.01)
+	_spawn_tween = create_tween()
+	_spawn_tween.set_trans(Tween.TRANS_QUAD)
+	_spawn_tween.set_ease(Tween.EASE_OUT)
+	_spawn_tween.tween_property(
+		visual_root,
+		"position",
+		_normal_visual_position + Vector2(0.0, -3.0),
+		0.28,
+	)
+	_spawn_tween.parallel().tween_property(visual_root, "scale", Vector2(1.08, 1.08), 0.28)
+	_spawn_tween.tween_property(visual_root, "position", _normal_visual_position, 0.12)
+	_spawn_tween.parallel().tween_property(visual_root, "scale", _normal_visual_scale, 0.12)
+	_spawn_tween.tween_callback(func() -> void:
+		visual_root.position = _normal_visual_position
+		visual_root.scale = _normal_visual_scale
+		if on_complete.is_valid():
+			on_complete.call()
+	)
 
 
 func _update_sprite() -> void:
@@ -161,6 +211,20 @@ func _kill_receive_tween() -> void:
 	_receive_tween = null
 
 
+func _kill_spawn_tween() -> void:
+	if _spawn_tween != null and is_instance_valid(_spawn_tween):
+		_spawn_tween.kill()
+	_spawn_tween = null
+
+
+func _cache_normal_visual_transform() -> void:
+	if visual_root == null:
+		return
+	_normal_visual_position = visual_root.position
+	var scale: Vector2 = visual_root.scale
+	_normal_visual_scale = Vector2.ONE if scale.length_squared() < 0.25 else scale
+
+
 func _refresh_debug_label() -> void:
 	if label == null:
 		return
@@ -176,6 +240,10 @@ func _refresh_debug_label() -> void:
 	match runtime.state:
 		0:
 			timer_text = "pwr=%.1f" % runtime.powered_remaining
+		4:
+			timer_text = "grace=%.1f" % runtime.grace_remaining
+		5:
+			timer_text = "SPAWN"
 		1, 2:
 			var request = _sim.sinks.get_request(runtime.active_request_id)
 			if request != null:
@@ -233,6 +301,10 @@ func _update_debug_tint(state: int) -> void:
 			sprite.modulate = Color(1.0, 0.85, 0.4)
 		3:
 			sprite.modulate = Color(0.55, 0.55, 0.55)
+		4:
+			sprite.modulate = Color(0.85, 0.9, 1.0)
+		5:
+			sprite.modulate = Color(0.75, 0.85, 1.0)
 		_:
 			sprite.modulate = Color.WHITE
 
@@ -247,5 +319,9 @@ func _sink_state_name(state: int) -> String:
 			return "CRT"
 		3:
 			return "FAIL"
+		4:
+			return "OFF"
+		5:
+			return "SPN"
 		_:
 			return "?"

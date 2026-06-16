@@ -1,4 +1,6 @@
 extends Node
+## Fixed-step packet movement, edge occupancy, and topology-split migration.
+## Speed reads UpgradeModifiers each tick so upgrades apply to subsequent movement.
 class_name PacketSystem
 
 const PacketRecord = preload("packet_record.gd")
@@ -41,6 +43,7 @@ var _pending_packet_visual_parent: Node2D = null
 var _next_packet_id: int = 1
 var _packets: Dictionary = {}
 var _request_to_packet: Dictionary = {}
+# Authoritative per-edge packet slots; movement consults occupancy before transfer.
 var _edge_occupancy: Dictionary = {}
 var _fixed_step_accumulator: float = 0.0
 var _sim_time: float = 0.0
@@ -1239,6 +1242,10 @@ func _on_request_became_terminal(request_id: int, final_state: int) -> void:
 	if final_state == DemandRequestState.State.DELIVERED:
 		return
 	destroy_packet_for_request(request_id, DemandRequestState.State.keys()[final_state].to_lower())
+
+
+func reset_for_run() -> void:
+	reset_all()
 
 
 func reset_all() -> void:

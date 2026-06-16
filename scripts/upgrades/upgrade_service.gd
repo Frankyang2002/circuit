@@ -1,4 +1,6 @@
 extends Node
+## Upgrade inventory, modifiers, reward candidates, and placement-mode state.
+## Collaborates with ProgressionSystem for reward application; does not own run_state.
 class_name UpgradeService
 
 const UpgradeDefaults = preload("upgrade_defaults.gd")
@@ -14,9 +16,13 @@ const RewardCandidateSet = preload("reward_candidate_set.gd")
 const UpgradeApplicationService = preload("upgrade_application_service.gd")
 const UpgradeSerialization = preload("upgrade_serialization.gd")
 const RewardType = preload("../progression/reward_type.gd")
+const InventoryCatalog = preload("../ui/inventory/inventory_catalog.gd")
+const EnergyTier = preload("../sim/energy/energy_tier.gd")
 
+## Emitted when inventory or upgrade summary changes (HUD/tools refresh).
 signal summary_changed()
 signal inventory_changed()
+## Emitted when wire/generator/transformer/speed placement mode toggles.
 signal placement_mode_changed(mode: String)
 
 var state: UpgradeState = UpgradeState.new()
@@ -40,6 +46,8 @@ var pending_transformer_pair_tier: int = 0
 var pending_generator_tier: int = 0
 var speed_token_mode_active: bool = false
 
+var _fresh_inventory_initialized: bool = false
+
 
 func configure(level_simulation) -> void:
 	_sim = level_simulation
@@ -50,6 +58,44 @@ func configure(level_simulation) -> void:
 		inventory.inventory_changed.connect(_on_inventory_changed)
 
 
+func initialize_fresh_inventory(standard_wire: int, fast_wire: int = 0) -> void:
+	inventory.set_initial_values(standard_wire, fast_wire)
+	_fresh_inventory_initialized = true
+	inventory.notify_inventory_changed()
+
+
+func initialize_stage10_fresh_state() -> void:
+	if _fresh_inventory_initialized:
+		return
+	initialize_fresh_inventory(balance.starting_standard_wire_length, 0)
+
+
+func restart_fresh_inventory() -> void:
+	_fresh_inventory_initialized = false
+	initialize_fresh_inventory(balance.starting_standard_wire_length, 0)
+
+
+## Clears upgrade state for a new run. Call set_starting_inventory after, not on load.
+func reset_for_run() -> void:
+	state = UpgradeState.new()
+	inventory.set_initial_values(0, 0)
+	candidate_sets_by_milestone_key.clear()
+	selected_upgrade_log.clear()
+	placement_mode = "none"
+	pending_transformer_direction = ""
+	pending_transformer_pair_tier = 0
+	pending_generator_tier = 0
+	speed_token_mode_active = false
+	_fresh_inventory_initialized = false
+	modifiers.configure(state, balance, _sim.graph if _sim != null else null)
+	_application_service.configure(registry, state, inventory, balance, modifiers, _sim.graph if _sim != null else null)
+
+
+func set_starting_inventory(standard_wire: int, fast_wire: int = 0) -> void:
+	initialize_fresh_inventory(standard_wire, fast_wire)
+
+
+## Returns persisted candidate set; generates once per milestone_key (no reroll on reopen).
 func ensure_candidates(milestone_key: String, reward_type: int) -> RefCounted:
 	if candidate_sets_by_milestone_key.has(milestone_key):
 		return candidate_sets_by_milestone_key[milestone_key]
@@ -75,6 +121,7 @@ func get_candidates_for_entry(entry) -> Array:
 	return set.candidate_upgrade_ids.duplicate()
 
 
+## Applies upgrade effect; caller (ProgressionSystem) resolves reward only on ok result.
 func apply_selected_reward(upgrade_id: String, entry) -> Dictionary:
 	if entry == null:
 		return {"ok": false, "reason": "missing_entry"}
@@ -99,6 +146,7 @@ func apply_selected_reward(upgrade_id: String, entry) -> Dictionary:
 		"reward_type": entry.reward_type,
 	})
 	candidate_sets_by_milestone_key.erase(entry.milestone_key)
+	_apply_playfield_expansion_for_reward(entry)
 	summary_changed.emit()
 	return result
 
@@ -131,6 +179,162 @@ func get_wire_length_available(wire_type: int) -> int:
 	return inventory.get_wire_length(wire_type)
 
 
+func get_inventory_slots() -> Array[Dictionary]:
+	var slots: Array[Dictionary] = []
+	_append_slot(slots, "wire_standard", inventory.standard_wire_length)
+	_append_slot(slots, "wire_fast", inventory.fast_wire_length)
+	for tier in EnergyTier.all_tiers():
+		var count: int = inventory.get_generator_token_count(tier)
+		if count > 0:
+			_append_slot(slots, "generator_t%d" % tier, count)
+	if inventory.generic_step_up_tokens > 0:
+		_append_slot(slots, "transformer_up", inventory.generic_step_up_tokens)
+	if inventory.generic_step_down_tokens > 0:
+		_append_slot(slots, "transformer_down", inventory.generic_step_down_tokens)
+	if inventory.universal_generator_tokens > 0:
+		_append_slot(slots, "universal_generator", inventory.universal_generator_tokens)
+	if inventory.production_speed_tokens > 0:
+		_append_slot(slots, "speed_token", inventory.production_speed_tokens)
+	return slots
+
+
+func has_inventory_for_slot(slot_id: String) -> bool:
+	return _slot_count(slot_id) > 0
+
+
+func consume_inventory_for_slot(slot_id: String) -> bool:
+	match slot_id:
+		"wire_standard", "wire_fast":
+			return true
+		"transformer_up":
+			return inventory.consume_step_up_token()
+		"transformer_down":
+			return inventory.consume_step_down_token()
+		"universal_generator":
+			return inventory.consume_universal_generator_token()
+		"speed_token":
+			return true
+		_:
+			if slot_id.begins_with("generator_t"):
+				return inventory.consume_generator_token(int(slot_id.substr("generator_t".length())))
+	return false
+
+
+func refund_inventory_for_slot(slot_id: String) -> bool:
+	match slot_id:
+		"wire_standard", "wire_fast", "speed_token":
+			return true
+		"transformer_up":
+			inventory.refund_step_up_token()
+			return true
+		"transformer_down":
+			inventory.refund_step_down_token()
+			return true
+		"universal_generator":
+			inventory.refund_universal_generator_token()
+			return true
+		_:
+			if slot_id.begins_with("generator_t"):
+				inventory.refund_generator_token(int(slot_id.substr("generator_t".length())))
+				return true
+	return false
+
+
+func begin_inventory_slot(slot_id: String) -> bool:
+	match slot_id:
+		"wire_standard":
+			return begin_wire_placement(0)
+		"wire_fast":
+			return begin_wire_placement(1)
+		"speed_token":
+			begin_speed_token_mode()
+			return true
+		"transformer_up":
+			return begin_transformer_placement("up")
+		"transformer_down":
+			return begin_transformer_placement("down")
+		"universal_generator":
+			return begin_generator_placement(0, true)
+		_:
+			if slot_id.begins_with("generator_t"):
+				return begin_generator_placement(int(slot_id.substr("generator_t".length())), false)
+	return false
+
+
+func is_building_slot(slot_id: String) -> bool:
+	return (
+		slot_id.begins_with("generator_t")
+		or slot_id == "universal_generator"
+		or slot_id.begins_with("transformer_")
+	)
+
+
+func get_building_slot_id_for_mode() -> String:
+	match placement_mode:
+		"universal_generator":
+			return "universal_generator"
+		"dedicated_generator":
+			return "generator_t%d" % pending_generator_tier
+		"transformer_up":
+			return "transformer_up"
+		"transformer_down":
+			return "transformer_down"
+		_:
+			return ""
+
+
+func is_building_placement_mode() -> bool:
+	return not get_building_slot_id_for_mode().is_empty()
+
+
+func _append_slot(slots: Array[Dictionary], slot_id: String, count: int) -> void:
+	if count <= 0:
+		return
+	slots.append({
+		"slot_id": slot_id,
+		"count": count,
+		"display_name": InventoryCatalog.display_name_for_slot(slot_id),
+		"description": InventoryCatalog.description_for_slot(slot_id),
+		"icon": InventoryCatalog.icon_for_slot(slot_id),
+		"is_building": is_building_slot(slot_id),
+	})
+
+
+func _slot_count(slot_id: String) -> int:
+	match slot_id:
+		"wire_standard":
+			return inventory.standard_wire_length
+		"wire_fast":
+			return inventory.fast_wire_length
+		"transformer_up":
+			return inventory.generic_step_up_tokens
+		"transformer_down":
+			return inventory.generic_step_down_tokens
+		"universal_generator":
+			return inventory.universal_generator_tokens
+		"speed_token":
+			return inventory.production_speed_tokens
+		_:
+			if slot_id.begins_with("generator_t"):
+				return inventory.get_generator_token_count(int(slot_id.substr("generator_t".length())))
+	return 0
+
+
+func _apply_playfield_expansion_for_reward(entry) -> void:
+	if entry == null or _sim == null:
+		return
+	var expansion: int = 0
+	match int(entry.reward_type):
+		RewardType.Type.MINOR:
+			expansion = 1
+		RewardType.Type.MAJOR:
+			expansion = 5
+		_:
+			return
+	if _sim.has_method("expand_playfield"):
+		_sim.expand_playfield(expansion)
+
+
 func export_edge_wire_types() -> Dictionary:
 	var out: Dictionary = {}
 	if _sim == null or _sim.graph == null:
@@ -156,6 +360,7 @@ func on_infrastructure_registered(node_id: int) -> void:
 
 
 func on_infrastructure_unregistered(node_id: int) -> void:
+	# Local speed tokens are not refunded when a building is removed.
 	state.remove_infrastructure_node(node_id)
 
 
@@ -251,7 +456,10 @@ func to_dictionary() -> Dictionary:
 
 
 func load_from_dictionary(data: Dictionary) -> bool:
-	return UpgradeSerialization.load_into(self, data)
+	var ok: bool = UpgradeSerialization.load_into(self, data)
+	if ok:
+		_fresh_inventory_initialized = true
+	return ok
 
 
 func _on_inventory_changed() -> void:

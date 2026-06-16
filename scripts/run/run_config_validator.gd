@@ -1,0 +1,125 @@
+extends RefCounted
+class_name RunConfigValidator
+
+const EnergyTier = preload("../sim/energy/energy_tier.gd")
+const ProgressionDefaults = preload("../progression/progression_defaults.gd")
+const ProgressionValidator = preload("../progression/progression_validator.gd")
+const RewardType = preload("../progression/reward_type.gd")
+const SpawnPhaseConfig = preload("spawn_phase_config.gd")
+
+
+static func validate(config: RunConfig, grid_half_width: int = 9, grid_half_height: int = 5) -> Dictionary:
+	if config == null:
+		return {"ok": false, "reason": "missing_config"}
+	if config.failure_limit <= 0:
+		return {"ok": false, "reason": "failure_limit_must_be_positive"}
+	if config.starting_standard_wire < 0 or config.starting_fast_wire < 0:
+		return {"ok": false, "reason": "negative_starting_inventory"}
+	if config.phases.is_empty():
+		return {"ok": false, "reason": "no_phases"}
+	if config.phases[0].trigger_type != SpawnPhaseConfig.TriggerType.IMMEDIATE:
+		return {"ok": false, "reason": "first_phase_must_be_immediate"}
+
+	var library = ProgressionDefaults.build_default_library()
+	var lib_validation: Dictionary = ProgressionValidator.validate_library(library)
+	if not lib_validation.get("ok", false):
+		return {"ok": false, "reason": "invalid_progression_library"}
+
+	var final_cycle = _find_cycle(library, config.final_progression_cycle_id)
+	if final_cycle == null:
+		return {"ok": false, "reason": "missing_final_progression_cycle"}
+	if not _cycle_has_super(final_cycle):
+		return {"ok": false, "reason": "final_cycle_missing_super"}
+
+	var gen_cell: Vector3i = config.get_starting_generator_cell()
+	if not _cell_in_bounds(gen_cell, grid_half_width, grid_half_height):
+		return {"ok": false, "reason": "invalid_starting_generator_cell"}
+
+	var occupied: Dictionary = {}
+	occupied[gen_cell] = true
+	for sink in config.starting_sinks:
+		if sink == null:
+			return {"ok": false, "reason": "null_starting_sink"}
+		if not EnergyTier.is_valid(sink.tier):
+			return {"ok": false, "reason": "invalid_starting_sink_tier"}
+		var sink_cell: Vector3i = sink.get_cell()
+		if not _cell_in_bounds(sink_cell, grid_half_width, grid_half_height):
+			return {"ok": false, "reason": "invalid_starting_sink_cell_%s" % str(sink_cell)}
+		if occupied.has(sink_cell):
+			return {"ok": false, "reason": "duplicate_starting_cell_%s" % str(sink_cell)}
+		if _manhattan_distance(gen_cell, sink_cell) < config.min_starting_infrastructure_distance:
+			return {"ok": false, "reason": "starting_sink_too_close_to_generator"}
+		occupied[sink_cell] = true
+
+	for i in range(config.starting_sinks.size()):
+		for j in range(i + 1, config.starting_sinks.size()):
+			var a: Vector3i = config.starting_sinks[i].get_cell()
+			var b: Vector3i = config.starting_sinks[j].get_cell()
+			if _manhattan_distance(a, b) < config.min_starting_infrastructure_distance:
+				return {"ok": false, "reason": "starting_sinks_too_close"}
+
+	var last_progress: int = -1
+	var last_cycle_index: int = -1
+	for phase_index in range(config.phases.size()):
+		var phase: SpawnPhaseConfig = config.phases[phase_index]
+		if phase == null:
+			return {"ok": false, "reason": "null_phase_%d" % phase_index}
+		if phase.phase_id.is_empty():
+			return {"ok": false, "reason": "empty_phase_id_%d" % phase_index}
+		if phase.active_sink_cap <= 0:
+			return {"ok": false, "reason": "invalid_active_sink_cap_%s" % phase.phase_id}
+		if phase.spawn_interval_min <= 0.0 or phase.spawn_interval_max <= 0.0:
+			return {"ok": false, "reason": "invalid_spawn_interval_%s" % phase.phase_id}
+		if phase.spawn_interval_min > phase.spawn_interval_max:
+			return {"ok": false, "reason": "spawn_interval_min_gt_max_%s" % phase.phase_id}
+		if phase.min_duration < 0.0:
+			return {"ok": false, "reason": "negative_min_duration_%s" % phase.phase_id}
+
+		var has_positive_weight := false
+		for tier in phase.get_tier_weights().keys():
+			var weight: float = float(phase.get_tier_weights()[tier])
+			if weight < 0.0:
+				return {"ok": false, "reason": "negative_tier_weight_%s" % phase.phase_id}
+			if weight > 0.0 and EnergyTier.is_valid(int(tier)):
+				has_positive_weight = true
+		if not has_positive_weight:
+			return {"ok": false, "reason": "no_positive_tier_weight_%s" % phase.phase_id}
+
+		match phase.trigger_type:
+			SpawnPhaseConfig.TriggerType.PROGRESS:
+				if phase.progress_threshold < last_progress:
+					return {"ok": false, "reason": "progress_threshold_not_nondecreasing_%s" % phase.phase_id}
+				last_progress = phase.progress_threshold
+			SpawnPhaseConfig.TriggerType.CYCLE_INDEX:
+				if phase.cycle_index_threshold < last_cycle_index:
+					return {"ok": false, "reason": "cycle_index_not_nondecreasing_%s" % phase.phase_id}
+				last_cycle_index = phase.cycle_index_threshold
+
+	return {"ok": true, "reason": ""}
+
+
+static func _find_cycle(library, cycle_id: String):
+	for cycle in library.cycles:
+		if cycle != null and cycle.cycle_id == cycle_id:
+			return cycle
+	return null
+
+
+static func _cycle_has_super(cycle) -> bool:
+	for milestone in cycle.milestones:
+		if milestone != null and milestone.reward_type == RewardType.Type.SUPER:
+			return true
+	return false
+
+
+static func _cell_in_bounds(cell: Vector3i, half_width: int, half_height: int) -> bool:
+	return (
+		cell.x >= -half_width
+		and cell.x <= half_width
+		and cell.y >= -half_height
+		and cell.y <= half_height
+	)
+
+
+static func _manhattan_distance(a: Vector3i, b: Vector3i) -> int:
+	return absi(a.x - b.x) + absi(a.y - b.y)

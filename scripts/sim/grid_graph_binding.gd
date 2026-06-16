@@ -1,4 +1,6 @@
 extends RefCounted
+## Maps graph node/edge IDs to scene Entity and Wire instances (weak refs).
+## Prunes dead refs on access; cleared on run reset before graph.clear().
 class_name GridGraphBinding
 
 const GraphNodeKind = preload("graph/graph_node_kind.gd")
@@ -109,6 +111,14 @@ func unbind_node(node_id: int) -> void:
 		_entity_node_ids.erase(entity.get_instance_id())
 	_node_entities.erase(node_id)
 	_junction_entities.erase(node_id)
+
+
+func clear_all() -> void:
+	_node_entities.clear()
+	_entity_node_ids.clear()
+	_edge_wire_refs.clear()
+	_edge_direct_connector_refs.clear()
+	_junction_entities.clear()
 
 
 func prune_dead_refs() -> void:

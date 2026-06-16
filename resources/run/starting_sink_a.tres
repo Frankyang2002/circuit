@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="StartingSinkConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/run/starting_sink_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+tier = 1
+cell_x = 3
+cell_y = 0
+cell_layer = 0
+initial_powered_duration = 15.0

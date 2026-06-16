@@ -1,4 +1,5 @@
 extends Node
+## Tier-conversion queues at transformer nodes. Shares production-speed modifiers with generators.
 class_name TransformerSystem
 
 const TransformerJob = preload("transformer_job.gd")
@@ -499,6 +500,16 @@ func _cleanup_terminal_jobs() -> void:
 
 func _on_request_became_terminal(request_id: int, _final_state: int) -> void:
 	cancel_job_for_request(request_id, "request_terminal")
+
+
+func reset_for_run() -> void:
+	_next_job_id = 1
+	_jobs.clear()
+	_packet_to_job.clear()
+	_queues.clear()
+	_metrics.clear()
+	_sim_time = 0.0
+	paused = false
 
 
 func _record_blocked_input(node_id: int) -> void:

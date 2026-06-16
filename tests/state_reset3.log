@@ -1,0 +1,196 @@
+﻿Godot Engine v4.6.3.stable.steam.7d41c59c4 - https://godotengine.org
+
+godot.windows.opt.tools.64.exe : SCRIPT ERROR: Compile Error: Identifier not found: GridManager
+At C:\Users\yangf\AppData\Local\Temp\ps-script-27d64909-33d6-4162-94e5-8390a9e5887c.ps1:108 char:121
++ ... s\circuit"; & "C:\Program Files (x86)\Steam\steamapps\common\Godot En ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (SCRIPT ERROR: C...nd: GridManager:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   at: GDScript::reload (res://scripts/sim/level_simulation.gd:84)
+   GDScript backtrace (most recent call first):
+       [0] <anonymous lambda> (res://tests/sim/test_run_state_stage11.gd:95)
+       [1] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [2] _run_failure_identity_tests (res://tests/sim/test_run_state_stage11.gd:87)
+       [3] run_all (res://tests/sim/test_run_state_stage11.gd:16)
+       [4] _init (res://tests/run_state_reset_only.gd:11)
+ERROR: Failed to load script "res://scripts/sim/level_simulation.gd" with error "Compilation failed".
+   at: load (modules/gdscript/gdscript.cpp:2907)
+   GDScript backtrace (most recent call first):
+       [0] <anonymous lambda> (res://tests/sim/test_run_state_stage11.gd:95)
+       [1] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [2] _run_failure_identity_tests (res://tests/sim/test_run_state_stage11.gd:87)
+       [3] run_all (res://tests/sim/test_run_state_stage11.gd:16)
+       [4] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid call. Nonexistent function 'new' in base 'GDScript'.
+   at: <anonymous lambda> (res://tests/sim/test_run_state_stage11.gd:95)
+   GDScript backtrace (most recent call first):
+       [0] <anonymous lambda> (res://tests/sim/test_run_state_stage11.gd:95)
+       [1] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [2] _run_failure_identity_tests (res://tests/sim/test_run_state_stage11.gd:87)
+       [3] run_all (res://tests/sim/test_run_state_stage11.gd:16)
+       [4] _init (res://tests/run_state_reset_only.gd:11)
+Run state Stage 11 tests: started=24 completed=24 failures=0
+suite failures=0
+SCRIPT ERROR: Invalid access to property or key 'root' on a base object of type 'null instance'.
+   at: _grid_manager (res://tests/sim/test_run_reset_stage11.gd:174)
+   GDScript backtrace (most recent call first):
+       [0] _grid_manager (res://tests/sim/test_run_reset_stage11.gd:174)
+       [1] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:185)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:127)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:126)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid access to property or key 'root' on a base object of type 'null instance'.
+   at: _game_state (res://tests/sim/test_run_reset_stage11.gd:178)
+   GDScript backtrace (most recent call first):
+       [0] _game_state (res://tests/sim/test_run_reset_stage11.gd:178)
+       [1] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:186)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:127)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:126)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid call. Nonexistent function 'new' in base 'GDScript'.
+   at: _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:195)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:195)
+       [1] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:127)
+       [2] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [3] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:126)
+       [4] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [5] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid access to property or key 'run_director' on a base object of type 'Nil'.
+   at: <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:128)
+   GDScript backtrace (most recent call first):
+       [0] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:128)
+       [1] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [2] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:126)
+       [3] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [4] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid access to property or key 'root' on a base object of type 'null instance'.
+   at: _grid_manager (res://tests/sim/test_run_reset_stage11.gd:174)
+   GDScript backtrace (most recent call first):
+       [0] _grid_manager (res://tests/sim/test_run_reset_stage11.gd:174)
+       [1] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:185)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:133)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:132)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid access to property or key 'root' on a base object of type 'null instance'.
+   at: _game_state (res://tests/sim/test_run_reset_stage11.gd:178)
+   GDScript backtrace (most recent call first):
+       [0] _game_state (res://tests/sim/test_run_reset_stage11.gd:178)
+       [1] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:186)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:133)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:132)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid call. Nonexistent function 'new' in base 'GDScript'.
+   at: _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:195)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:195)
+       [1] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:133)
+       [2] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [3] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:132)
+       [4] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [5] _init (res://tests/run_state_reset_only.gd:11)
+ERROR: FAIL: RR8 sim spawned
+   at: push_error (core/variant/variant_utility.cpp:1024)
+   GDScript backtrace (most recent call first):
+       [0] assert_true (res://tests/sim/test_suite_runner.gd:22)
+       [1] assert_not_null (res://tests/sim/test_suite_runner.gd:44)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:134)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:132)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid access to property or key 'root' on a base object of type 'null instance'.
+   at: _grid_manager (res://tests/sim/test_run_reset_stage11.gd:174)
+   GDScript backtrace (most recent call first):
+       [0] _grid_manager (res://tests/sim/test_run_reset_stage11.gd:174)
+       [1] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:185)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:143)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:142)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid access to property or key 'root' on a base object of type 'null instance'.
+   at: _game_state (res://tests/sim/test_run_reset_stage11.gd:178)
+   GDScript backtrace (most recent call first):
+       [0] _game_state (res://tests/sim/test_run_reset_stage11.gd:178)
+       [1] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:186)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:143)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:142)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid call. Nonexistent function 'new' in base 'GDScript'.
+   at: _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:195)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:195)
+       [1] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:143)
+       [2] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [3] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:142)
+       [4] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [5] _init (res://tests/run_state_reset_only.gd:11)
+ERROR: FAIL: RR9 sim spawned
+   at: push_error (core/variant/variant_utility.cpp:1024)
+   GDScript backtrace (most recent call first):
+       [0] assert_true (res://tests/sim/test_suite_runner.gd:22)
+       [1] assert_not_null (res://tests/sim/test_suite_runner.gd:44)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:144)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:142)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid access to property or key 'root' on a base object of type 'null instance'.
+   at: _grid_manager (res://tests/sim/test_run_reset_stage11.gd:174)
+   GDScript backtrace (most recent call first):
+       [0] _grid_manager (res://tests/sim/test_run_reset_stage11.gd:174)
+       [1] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:185)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:156)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:155)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid access to property or key 'root' on a base object of type 'null instance'.
+   at: _game_state (res://tests/sim/test_run_reset_stage11.gd:178)
+   GDScript backtrace (most recent call first):
+       [0] _game_state (res://tests/sim/test_run_reset_stage11.gd:178)
+       [1] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:186)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:156)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:155)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+SCRIPT ERROR: Invalid call. Nonexistent function 'new' in base 'GDScript'.
+   at: _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:195)
+   GDScript backtrace (most recent call first):
+       [0] _spawn_sim (res://tests/sim/test_run_reset_stage11.gd:195)
+       [1] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:156)
+       [2] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [3] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:155)
+       [4] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [5] _init (res://tests/run_state_reset_only.gd:11)
+ERROR: FAIL: RR11 sim spawned
+   at: push_error (core/variant/variant_utility.cpp:1024)
+   GDScript backtrace (most recent call first):
+       [0] assert_true (res://tests/sim/test_suite_runner.gd:22)
+       [1] assert_not_null (res://tests/sim/test_suite_runner.gd:44)
+       [2] <anonymous lambda> (res://tests/sim/test_run_reset_stage11.gd:157)
+       [3] run_case (res://tests/sim/test_suite_runner.gd:11)
+       [4] _run_integration_reset_tests (res://tests/sim/test_run_reset_stage11.gd:155)
+       [5] run_all (res://tests/sim/test_run_reset_stage11.gd:26)
+       [6] _init (res://tests/run_state_reset_only.gd:11)
+Run reset Stage 11 tests: started=19 completed=19 failures=3
+suite failures=3
+GridManager: starting grid initialization
+GridManager: grid initialized
+WARNING: ObjectDB instances leaked at exit (run with --verbose for details).
+   at: cleanup (core/object/object.cpp:2663)
+ERROR: 23 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:810)

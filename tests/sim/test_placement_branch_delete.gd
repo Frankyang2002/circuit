@@ -117,10 +117,22 @@ func _run_branch_delete_tests() -> void:
 		_runner.assert_true(branch_id != upstream_id, "BD2 branch differs from upstream")
 
 		var inventory_before = sim.placement.test_wire_inventory
+		var delete_preview = sim.placement.preview_deletion_at_cell(Vector3i(3, 1, 0))
+		var branch_refund: int = 0
+		var refund_map: Dictionary = sim.placement.calculate_wire_refund_for_edges(
+			GraphOpResult.int_array_from(delete_preview.edge_ids)
+		)
+		for wire_type_key in refund_map.keys():
+			branch_refund += int(refund_map[wire_type_key])
 		var delete_branch = sim.placement.delete_connection_at_cell(Vector3i(3, 1, 0))
 		_runner.assert_result_not_null(delete_branch, "BD3 delete branch returns result")
 		_runner.assert_true(delete_branch.ok, "BD3 delete branch succeeds")
-		_runner.assert_eq(sim.placement.test_wire_inventory, inventory_before, "BD3 branch delete does not refund wire")
+		_runner.assert_eq(
+			sim.placement.test_wire_inventory,
+			inventory_before + branch_refund,
+			"BD3 branch delete refunds removed wire",
+		)
+		_runner.assert_true(branch_refund > 0, "BD3 branch refund positive")
 		_runner.assert_eq(sim.graph.get_all_edge_ids().size(), 2, "BD3 two trunk fragments remain")
 
 		var sim_b = _harness()

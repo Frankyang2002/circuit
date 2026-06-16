@@ -299,21 +299,40 @@ func _clear_snap_highlight() -> void:
 		_snap_highlight.clear_points()
 
 
+func _placement_input_allowed() -> bool:
+	if GameState.game_state != GameState.NORMAL:
+		return false
+	var sim = _get_level_simulation()
+	if sim != null and sim.has_method("is_placement_input_allowed"):
+		return sim.is_placement_input_allowed()
+	return true
+
+
+func _get_level_simulation():
+	if GridManager != null:
+		return GridManager.get_level_simulation()
+	return null
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_D and GameState.game_state == GameState.NORMAL:
+		if event.keycode == KEY_D and _placement_input_allowed():
 			_debug_deliver_sink_under_cursor()
-		if event.keycode == KEY_U and GameState.game_state == GameState.NORMAL:
+		if event.keycode == KEY_U and _placement_input_allowed():
 			_try_speed_token_at_cursor()
 	if event is InputEventMouseButton:
-		if GameState.game_state == GameState.NORMAL:
+		if _placement_input_allowed():
 			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 				if _try_speed_token_at_cursor():
+					return
+				if _try_place_building_at_cursor():
 					return
 				start_wire_drag()
 			elif event.button_index == MOUSE_BUTTON_LEFT and event.is_released():
 				release_drag()
 			elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+				if _try_reclaim_building_at_cursor():
+					return
 				is_deleting = true
 				manage_wire_deletion()
 			elif event.button_index == MOUSE_BUTTON_RIGHT and event.is_released():
@@ -532,4 +551,33 @@ func _try_speed_token_at_cursor() -> bool:
 	if node == null:
 		return false
 	var result: Dictionary = sim.upgrade_service.try_apply_speed_token(node.get_id())
+	return result.get("ok", false)
+
+
+func _try_place_building_at_cursor() -> bool:
+	var sim = _get_sim()
+	if sim == null or sim.upgrade_service == null or sim.building_placement == null:
+		return false
+	if not sim.upgrade_service.is_building_placement_mode():
+		return false
+	var slot_id: String = sim.upgrade_service.get_building_slot_id_for_mode()
+	if slot_id.is_empty():
+		return false
+	var cell: Vector3i = GridManager.world_to_grid(get_global_mouse_position(), BASE)
+	var result: Dictionary = sim.building_placement.commit_place(cell, slot_id)
+	if result.get("ok", false):
+		sim.upgrade_service.cancel_placement_mode()
+		return true
+	return false
+
+
+func _try_reclaim_building_at_cursor() -> bool:
+	var sim = _get_sim()
+	if sim == null or sim.building_placement == null:
+		return false
+	var cell: Vector3i = GridManager.world_to_grid(get_global_mouse_position(), BASE)
+	var entity: Entity = GridManager.get_infrastructure(cell)
+	if not sim.building_placement.is_reclaimable(entity):
+		return false
+	var result: Dictionary = sim.building_placement.reclaim_building(entity)
 	return result.get("ok", false)

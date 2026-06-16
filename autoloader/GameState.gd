@@ -1,6 +1,6 @@
 extends Node
-# Has information on everything in the game other than the grid, a hub for giving out and recieving signals
-# Also has inventory system etc
+# Autoload mirror for entity lists, input-mode enum, and legacy wire inventory.
+# Authoritative gameplay state lives in LevelSimulation subsystems and UpgradeInventory.
 
 # ----- Constants ------ #
 # Constant for z axis definitions for posiiton of things
@@ -34,6 +34,8 @@ var wire_inventory: Dictionary = {
 
 
 # ---------- Distance Map Section ------------ #
+# Legacy BFS used by GameManager (disabled) and scenes/Entities/power/power.gd only.
+# The simulation path uses GridGraph reachability, not distance_map.
 var distance_map = {
 	# distancemap[source.id][sink.id]
 }

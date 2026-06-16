@@ -7,11 +7,11 @@ const MAX_STEPS_PER_FRAME: int = 8
 const PROGRESS_EPSILON: float = 1.0e-5
 
 const SPEED_BY_TIER: Dictionary = {
-	1: 0.5,
-	2: 0.6,
-	3: 0.75,
-	4: 0.9,
-	5: 1.0,
+	1: 3.0,
+	2: 6.0,
+	3: 9.0,
+	4: 12.0,
+	5: 15.0,
 }
 
 

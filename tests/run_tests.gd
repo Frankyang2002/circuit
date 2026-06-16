@@ -1,5 +1,7 @@
 extends SceneTree
 
+const RunTestContext = preload("res://tests/sim/run_test_context.gd")
+
 const GRAPH_SUITE := preload("res://tests/sim/test_grid_graph.gd")
 const PLACEMENT_SUITE := preload("res://tests/sim/test_placement_controller.gd")
 const INTERACTION_SUITE := preload("res://tests/sim/test_placement_interaction.gd")
@@ -27,9 +29,20 @@ const PROGRESSION_PAUSE_SUITE := preload("res://tests/sim/test_progression_pause
 const PROGRESSION_BAR_MATH_SUITE := preload("res://tests/sim/test_progression_bar_math.gd")
 const PROGRESSION_INTEGRATION_SUITE := preload("res://tests/sim/test_progression_integration.gd")
 const UPGRADE_STAGE10_SUITE := preload("res://tests/sim/test_upgrade_stage10.gd")
+const STARTUP_STAGE10_SUITE := preload("res://tests/sim/test_startup_stage10.gd")
+const RUN_CONFIG_STAGE11_SUITE := preload("res://tests/sim/test_run_config_stage11.gd")
+const SINK_SPAWNING_STAGE11_SUITE := preload("res://tests/sim/test_sink_spawning_stage11.gd")
+const RUN_STATE_STAGE11_SUITE := preload("res://tests/sim/test_run_state_stage11.gd")
+const RUN_RESET_STAGE11_SUITE := preload("res://tests/sim/test_run_reset_stage11.gd")
+const RUN_SERIALIZATION_STAGE11_SUITE := preload("res://tests/sim/test_run_serialization_stage11.gd")
+const RUN_UI_STAGE11_SUITE := preload("res://tests/sim/test_run_ui_stage11.gd")
+const SINK_ACCESSIBILITY_SUITE := preload("res://tests/sim/test_sink_accessibility.gd")
+const WIRE_REFUND_SUITE := preload("res://tests/sim/test_wire_refund.gd")
+const SINK_DEVELOPMENT_SUITE := preload("res://tests/sim/test_sink_development.gd")
 
 
 func _init() -> void:
+	RunTestContext.scene_tree = self
 	var failures := 0
 	var tests_started := 0
 	var tests_completed := 0
@@ -168,6 +181,56 @@ func _init() -> void:
 	failures += int(upgrade_stage10_result.get("failures", upgrade_stage10_result))
 	tests_started += int(upgrade_stage10_result.get("tests_started", 0))
 	tests_completed += int(upgrade_stage10_result.get("tests_completed", 0))
+
+	var startup_stage10_result := STARTUP_STAGE10_SUITE.new().run_all()
+	failures += int(startup_stage10_result.get("failures", startup_stage10_result))
+	tests_started += int(startup_stage10_result.get("tests_started", 0))
+	tests_completed += int(startup_stage10_result.get("tests_completed", 0))
+
+	var run_config_stage11_result := RUN_CONFIG_STAGE11_SUITE.new().run_all()
+	failures += int(run_config_stage11_result.get("failures", run_config_stage11_result))
+	tests_started += int(run_config_stage11_result.get("tests_started", 0))
+	tests_completed += int(run_config_stage11_result.get("tests_completed", 0))
+
+	var sink_spawning_stage11_result := SINK_SPAWNING_STAGE11_SUITE.new().run_all()
+	failures += int(sink_spawning_stage11_result.get("failures", sink_spawning_stage11_result))
+	tests_started += int(sink_spawning_stage11_result.get("tests_started", 0))
+	tests_completed += int(sink_spawning_stage11_result.get("tests_completed", 0))
+
+	var run_state_stage11_result := RUN_STATE_STAGE11_SUITE.new().run_all()
+	failures += int(run_state_stage11_result.get("failures", run_state_stage11_result))
+	tests_started += int(run_state_stage11_result.get("tests_started", 0))
+	tests_completed += int(run_state_stage11_result.get("tests_completed", 0))
+
+	var run_reset_stage11_result := RUN_RESET_STAGE11_SUITE.new().run_all()
+	failures += int(run_reset_stage11_result.get("failures", run_reset_stage11_result))
+	tests_started += int(run_reset_stage11_result.get("tests_started", 0))
+	tests_completed += int(run_reset_stage11_result.get("tests_completed", 0))
+
+	var run_serialization_stage11_result := RUN_SERIALIZATION_STAGE11_SUITE.new().run_all()
+	failures += int(run_serialization_stage11_result.get("failures", run_serialization_stage11_result))
+	tests_started += int(run_serialization_stage11_result.get("tests_started", 0))
+	tests_completed += int(run_serialization_stage11_result.get("tests_completed", 0))
+
+	var run_ui_stage11_result := RUN_UI_STAGE11_SUITE.new().run_all()
+	failures += int(run_ui_stage11_result.get("failures", run_ui_stage11_result))
+	tests_started += int(run_ui_stage11_result.get("tests_started", 0))
+	tests_completed += int(run_ui_stage11_result.get("tests_completed", 0))
+
+	var sink_accessibility_result := SINK_ACCESSIBILITY_SUITE.new().run_all()
+	failures += int(sink_accessibility_result.get("failures", sink_accessibility_result))
+	tests_started += int(sink_accessibility_result.get("tests_started", 0))
+	tests_completed += int(sink_accessibility_result.get("tests_completed", 0))
+
+	var wire_refund_result := WIRE_REFUND_SUITE.new().run_all()
+	failures += int(wire_refund_result.get("failures", wire_refund_result))
+	tests_started += int(wire_refund_result.get("tests_started", 0))
+	tests_completed += int(wire_refund_result.get("tests_completed", 0))
+
+	var sink_development_result := SINK_DEVELOPMENT_SUITE.new().run_all()
+	failures += int(sink_development_result.get("failures", sink_development_result))
+	tests_started += int(sink_development_result.get("tests_started", 0))
+	tests_completed += int(sink_development_result.get("tests_completed", 0))
 
 	print(
 		"Total: started=%d completed=%d failures=%d"

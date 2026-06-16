@@ -200,7 +200,7 @@ func _run_delete_and_junction_tests() -> void:
 	var delete_result = sim.placement.delete_connection_at_cell(Vector3i(2, 0, 0))
 	_assert_true(delete_result.ok, "P7 delete interior cell removes edge")
 	_assert_eq(sim.graph.get_all_edge_ids().size(), 0, "P7 graph edge removed")
-	_assert_eq(sim.placement.test_wire_inventory, 20, "P7 inventory unchanged on delete")
+	_assert_eq(sim.placement.test_wire_inventory, 24, "P7 inventory refunded on delete")
 
 	var sim_b = _harness()
 	var gen = sim_b.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))

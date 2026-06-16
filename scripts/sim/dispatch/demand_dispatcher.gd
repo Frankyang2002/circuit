@@ -1,4 +1,7 @@
 extends Node
+## Commits routes for unassigned demands and revalidates on topology revision changes.
+## Owns _routes and _request_to_route; does not continuously reroute for speed upgrades.
+## Collaborates with RouteFinder, GeneratorSystem, and SinkSystem.
 class_name DemandDispatcher
 
 const CommittedRoute = preload("../route/committed_route.gd")
@@ -100,6 +103,7 @@ func get_committed_routes_snapshot() -> Dictionary:
 	return snapshot
 
 
+## Replaces committed route topology after edge splits; preserves route_id and request binding.
 func apply_route_replacements(replacements: Dictionary) -> void:
 	for route_id_key in replacements.keys():
 		var route_id: int = int(route_id_key)
@@ -277,6 +281,7 @@ func _attempt_dispatch_request(
 
 
 func _revalidate_committed_routes(graph_revision: int, generator_revision: int) -> void:
+	# Routes stay committed until invalid; packet-speed upgrades do not trigger reroute here.
 	for request_id in _get_committed_request_ids():
 		var route_id: int = _request_to_route.get(request_id, -1)
 		if route_id <= 0:
@@ -425,3 +430,19 @@ func _get_upgrade_modifiers():
 	if service == null:
 		return null
 	return service.modifiers
+
+
+func reset_for_run() -> void:
+	_next_route_id = 1
+	_routes.clear()
+	_request_to_route.clear()
+	_dispatch_accumulator = 0.0
+	_last_processed_graph_revision = -1
+	_last_processed_generator_revision = -1
+	_last_processed_availability_revision = -1
+	_last_processed_transformer_revision = -1
+	_topology_dirty = true
+	_generators_dirty = true
+	_transformers_dirty = true
+	_attempts.clear()
+	paused = false

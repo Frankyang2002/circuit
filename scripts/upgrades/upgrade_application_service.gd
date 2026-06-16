@@ -1,4 +1,6 @@
 extends RefCounted
+## Applies upgrade definitions to UpgradeState and UpgradeInventory transactionally.
+## Rebuilds UpgradeModifiers after each successful apply.
 class_name UpgradeApplicationService
 
 const UpgradeType = preload("upgrade_type.gd")
@@ -21,6 +23,7 @@ func configure(registry, state, inventory, balance, modifiers, graph = null) -> 
 	_graph = graph
 
 
+## Applies one upgrade. Rolls back inventory/state on pair_grant_failed or unsupported effect.
 func apply(upgrade_id: String) -> Dictionary:
 	var def = _registry.get_definition(upgrade_id) if _registry != null else null
 	if def == null:
@@ -46,6 +49,7 @@ func apply(upgrade_id: String) -> Dictionary:
 		UpgradeType.EffectType.GENERATOR_TOKEN:
 			_inventory.grant_generator_token(def.tier, 1)
 		UpgradeType.EffectType.TRANSFORMER_PAIR:
+			# Grants one step-up and one step-down token atomically.
 			if not _inventory.grant_transformer_pair():
 				_rollback(snapshot_inventory, snapshot_state)
 				return {"ok": false, "reason": "pair_grant_failed"}
@@ -68,6 +72,7 @@ func apply(upgrade_id: String) -> Dictionary:
 func _is_maxed(def) -> bool:
 	if def.repeatable:
 		return false
+	# Repeatable inventory rewards (wire bundles, tokens) are never max-level blocked here.
 	match def.effect_type:
 		UpgradeType.EffectType.TIER_POWERED_DURATION:
 			return _state.get_tier_duration_level(def.tier) >= def.max_level

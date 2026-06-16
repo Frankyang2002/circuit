@@ -36,6 +36,15 @@ func consume_wire_length(wire_type: int, amount: int) -> bool:
 	return true
 
 
+func set_initial_values(standard_wire: int, fast_wire: int = 0) -> void:
+	standard_wire_length = maxi(0, standard_wire)
+	fast_wire_length = maxi(0, fast_wire)
+
+
+func notify_inventory_changed() -> void:
+	inventory_changed.emit()
+
+
 func grant_wire_length(wire_type: int, amount: int) -> void:
 	if amount <= 0:
 		return
@@ -69,6 +78,62 @@ func consume_generator_token(tier: int) -> bool:
 
 func grant_generator_token(tier: int, amount: int = 1) -> void:
 	generator_tokens_by_tier[tier] = get_generator_token_count(tier) + amount
+	inventory_changed.emit()
+
+
+func consume_step_up_token() -> bool:
+	if generic_step_up_tokens <= 0:
+		return false
+	generic_step_up_tokens -= 1
+	inventory_changed.emit()
+	return true
+
+
+func consume_step_down_token() -> bool:
+	if generic_step_down_tokens <= 0:
+		return false
+	generic_step_down_tokens -= 1
+	inventory_changed.emit()
+	return true
+
+
+func consume_universal_generator_token() -> bool:
+	if universal_generator_tokens <= 0:
+		return false
+	universal_generator_tokens -= 1
+	inventory_changed.emit()
+	return true
+
+
+func consume_speed_token() -> bool:
+	if production_speed_tokens <= 0:
+		return false
+	production_speed_tokens -= 1
+	inventory_changed.emit()
+	return true
+
+
+func refund_step_up_token() -> void:
+	generic_step_up_tokens += 1
+	inventory_changed.emit()
+
+
+func refund_step_down_token() -> void:
+	generic_step_down_tokens += 1
+	inventory_changed.emit()
+
+
+func refund_universal_generator_token() -> void:
+	universal_generator_tokens += 1
+	inventory_changed.emit()
+
+
+func refund_generator_token(tier: int) -> void:
+	grant_generator_token(tier, 1)
+
+
+func refund_speed_token() -> void:
+	production_speed_tokens += 1
 	inventory_changed.emit()
 
 

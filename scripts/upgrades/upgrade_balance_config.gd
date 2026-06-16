@@ -3,6 +3,7 @@ class_name UpgradeBalanceConfig
 
 @export var standard_wire_bundle_amount: int = 10
 @export var fast_wire_bundle_amount: int = 4
+@export var starting_standard_wire_length: int = 20
 @export var fast_wire_speed_multiplier: float = 1.5
 
 @export var local_production_speed_bonus: float = 0.20

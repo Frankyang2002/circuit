@@ -1,4 +1,5 @@
 extends RefCounted
+## Reward-pause snapshot: subsystem paused flags and GameState before reward modal.
 class_name SimulationPauseSnapshot
 
 const _SELF = preload("simulation_pause_snapshot.gd")

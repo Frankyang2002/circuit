@@ -1,0 +1,632 @@
+extends Node
+## Sole authority for normal run startup, restart, spawn phases, and win/loss.
+## Owns run_state, failure counts, spawn RNG, and run-layer summary metadata.
+## Simulation subsystems (graph, routes, packets) remain authoritative internally.
+## Does not own committed routes, demand requests, or progression totals.
+class_name RunDirector
+
+const RunStateScript = preload("run_state.gd")
+const RunConfig = preload("run_config.gd")
+const RunDefaults = preload("run_defaults.gd")
+const RunConfigValidator = preload("run_config_validator.gd")
+const RunSummary = preload("run_summary.gd")
+const RunPauseSnapshot = preload("run_pause_snapshot.gd")
+const RunSerialization = preload("run_serialization.gd")
+const SinkSpawnSystem = preload("sink_spawn_system.gd")
+const SpawnPositionFinder = preload("spawn_position_finder.gd")
+const SinkDevelopmentSystem = preload("sink_development_system.gd")
+const SpawnPhaseConfig = preload("spawn_phase_config.gd")
+const ProgressionDefaults = preload("../progression/progression_defaults.gd")
+const RewardType = preload("../progression/reward_type.gd")
+const PowerSourceScene = preload("res://scenes/Entities/PowerSource/PowerSource.tscn")
+const PowerSinkScene = preload("res://scenes/Entities/PowerSink/PowerSink.tscn")
+
+## Emitted on every run_state transition (PRE_RUN, RUNNING, PAUSED, REWARD_SELECT, WON, LOST).
+signal run_state_changed(old_state: int, new_state: int)
+## Emitted when spawn phase index advances after trigger + min_duration are met.
+signal phase_changed(old_index: int, new_index: int)
+## Emitted frequently from advance and run events; summary dict is display metadata only.
+signal summary_changed(summary: Dictionary)
+## Emitted once when final-cycle SUPER resolves successfully. Payload is run summary.
+signal win_triggered(summary: Dictionary)
+## Emitted once when failure_limit is reached (or pending loss after reward queue).
+signal loss_triggered(summary: Dictionary)
+
+var config: RunConfig = null
+var run_state: int = RunStateScript.State.PRE_RUN
+var phase_index: int = 0
+var phase_elapsed: float = 0.0
+var total_elapsed: float = 0.0
+var next_spawn_in: float = 0.0
+var failure_count: int = 0
+var counted_failure_keys: Dictionary = {}
+var spawn_paused: bool = false
+var pending_run_end: int = -1
+var summary: RunSummary = RunSummary.new()
+var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
+var _sim = null
+var _spawn_system: SinkSpawnSystem = SinkSpawnSystem.new()
+var _position_finder: SpawnPositionFinder = SpawnPositionFinder.new()
+var _development_system: SinkDevelopmentSystem = SinkDevelopmentSystem.new()
+var _player_pause_snapshot: RunPauseSnapshot = null
+var _reward_prior_run_state: int = RunStateScript.State.RUNNING
+var _is_starting_or_resetting: bool = false
+var _autostart_completed: bool = false
+var _signals_connected: bool = false
+var _restart_requested: bool = false
+var _final_cycle_index: int = -1
+
+
+func configure(level_simulation) -> void:
+	_sim = level_simulation
+
+
+func is_resetting() -> bool:
+	return _is_starting_or_resetting
+
+
+func get_run_state() -> int:
+	return run_state
+
+
+## True only in RUNNING with GameState.NORMAL. Used by LevelSimulation and InputManager.
+func is_placement_input_allowed() -> bool:
+	if run_state != RunStateScript.State.RUNNING:
+		return false
+	var game_state = _game_state()
+	if game_state == null:
+		return true
+	return game_state.game_state == game_state.NORMAL
+
+
+func _ready() -> void:
+	if _sim == null and get_parent() != null and get_parent().has_method("get"):
+		var parent = get_parent()
+		if parent is LevelSimulation:
+			configure(parent)
+
+
+func bind_startup(level_simulation) -> void:
+	configure(level_simulation)
+	if _sim != null and not _sim.startup_ready.is_connected(_on_startup_ready):
+		_sim.startup_ready.connect(_on_startup_ready)
+
+
+func _on_startup_ready() -> void:
+	if _autostart_completed:
+		return
+	if _sim != null and _sim.get("autostart_run") == false:
+		return
+	start_new_run(RunDefaults.mvp_config())
+
+
+## Begins a fresh run: full subsystem reset, starting inventory, and infrastructure.
+## Safe only when not already RUNNING after autostart. Does not emit win/loss signals.
+func start_new_run(run_config: RunConfig) -> bool:
+	if _is_starting_or_resetting:
+		return false
+	if run_state == RunStateScript.State.RUNNING and _autostart_completed:
+		return false
+	var halves: Vector2i = _grid_half_extents()
+	var validation: Dictionary = RunConfigValidator.validate(run_config, halves.x, halves.y)
+	if not validation.get("ok", false):
+		push_error("RunDirector: invalid run config: %s" % validation.get("reason", ""))
+		return false
+	_execute_reset_and_start(run_config, false)
+	return true
+
+
+## Re-runs _execute_reset_and_start with duplicated config; increments restart_count.
+func restart_run() -> bool:
+	if _is_starting_or_resetting:
+		return false
+	if config == null:
+		return false
+	_restart_requested = true
+	_execute_reset_and_start(config.duplicate_config(), true)
+	return true
+
+
+func player_pause() -> void:
+	if run_state != RunStateScript.State.RUNNING:
+		return
+	_player_pause_snapshot = _capture_player_pause_snapshot()
+	spawn_paused = true
+	if _development_system != null:
+		_development_system.paused = true
+	_set_run_state(RunStateScript.State.PAUSED)
+	_sim.set_simulation_paused(true, "player_pause")
+
+
+func player_resume() -> void:
+	if run_state != RunStateScript.State.PAUSED or _player_pause_snapshot == null:
+		return
+	_restore_player_pause_snapshot(_player_pause_snapshot)
+	_player_pause_snapshot = null
+	spawn_paused = false
+	if _development_system != null:
+		_development_system.paused = false
+	_set_run_state(RunStateScript.State.RUNNING)
+
+
+func advance(delta: float) -> void:
+	if _is_starting_or_resetting:
+		return
+	if run_state == RunStateScript.State.WON or run_state == RunStateScript.State.LOST:
+		return
+	if run_state == RunStateScript.State.PRE_RUN:
+		return
+	total_elapsed += delta
+	summary.elapsed_time = total_elapsed
+	if run_state == RunStateScript.State.RUNNING and not spawn_paused:
+		phase_elapsed += delta
+		_advance_sink_development(delta)
+		_try_advance_phase()
+		_advance_spawn_timer(delta)
+	_emit_summary()
+
+
+func to_dictionary() -> Dictionary:
+	return RunSerialization.to_dictionary(self)
+
+
+func load_from_dictionary(data: Dictionary) -> bool:
+	var result: Dictionary = RunSerialization.load_into(self, data)
+	return result.get("ok", false)
+
+
+func _execute_reset_and_start(run_config: RunConfig, is_restart: bool) -> void:
+	_is_starting_or_resetting = true
+	spawn_paused = true
+	_set_run_state(RunStateScript.State.PRE_RUN)
+	_block_run_input()
+	_disconnect_run_signals()
+	_cancel_placement_modes()
+	_clear_run_entities()
+	_reset_subsystems()
+	if is_restart:
+		summary.restart_count += 1
+	config = run_config.duplicate_config()
+	_resolve_final_cycle_index()
+	rng.seed = config.run_seed
+	_refresh_spawn_grid_bounds()
+	var preserved_restarts: int = summary.restart_count
+	summary = RunSummary.new()
+	summary.restart_count = preserved_restarts
+	failure_count = 0
+	counted_failure_keys.clear()
+	phase_index = 0
+	phase_elapsed = 0.0
+	total_elapsed = 0.0
+	pending_run_end = -1
+	_player_pause_snapshot = null
+	_development_system.reset_for_run()
+	_reward_prior_run_state = RunStateScript.State.RUNNING
+	_sim.upgrade_service.reset_for_run()
+	# Starting inventory is granted exactly once per fresh run, never on load_from_dictionary.
+	_sim.upgrade_service.set_starting_inventory(
+		config.starting_standard_wire,
+		config.starting_fast_wire,
+	)
+	_place_starting_infrastructure()
+	_connect_run_signals()
+	_schedule_next_spawn()
+	spawn_paused = false
+	_autostart_completed = true
+	_is_starting_or_resetting = false
+	_restart_requested = false
+	_set_run_state(RunStateScript.State.RUNNING)
+	var game_state = _game_state()
+	if game_state != null:
+		game_state.game_state = game_state.NORMAL
+	_sim.set_simulation_paused(false, "run_start")
+	if _sim != null and _sim.sinks != null:
+		_sim.sinks.set_run_grace_active(true)
+	_emit_summary()
+
+
+func _resolve_final_cycle_index() -> void:
+	_final_cycle_index = -1
+	var library = ProgressionDefaults.build_default_library()
+	for i in range(library.cycles.size()):
+		var cycle = library.cycles[i]
+		if cycle != null and cycle.cycle_id == config.final_progression_cycle_id:
+			_final_cycle_index = i
+			break
+
+
+func _place_starting_infrastructure() -> void:
+	var grid = _grid_manager()
+	if grid == null:
+		return
+	var gen_cell: Vector3i = config.get_starting_generator_cell()
+	# Same PowerSource scene/API as super_universal_generator reward tokens.
+	var generator = PowerSourceScene.instantiate()
+	generator.configure_generator_visual(true, 0)
+	generator.production_slot_count = 1
+	grid.add_entity(gen_cell, generator)
+	# Starting sinks count toward active_sink_cap but not dynamic_sinks_spawned.
+	summary.starting_sink_count = config.starting_sinks.size()
+	for sink_config in config.starting_sinks:
+		if sink_config == null:
+			continue
+		var sink = PowerSinkScene.instantiate()
+		sink.set_tier(sink_config.tier)
+		sink.is_starting_sink = true
+		sink.configured_initial_powered_duration = sink_config.initial_powered_duration
+		grid.add_entity(sink_config.get_cell(), sink)
+
+
+func refresh_spawn_grid_bounds() -> void:
+	_refresh_spawn_grid_bounds()
+
+
+func _refresh_spawn_grid_bounds() -> void:
+	if _sim == null or config == null:
+		return
+	var halves: Vector2i = _grid_half_extents()
+	_spawn_system.configure(_sim, config, halves.x, halves.y)
+	_position_finder.configure(_sim, config, halves.x, halves.y)
+	if _development_system != null:
+		_development_system.configure(_sim, config, halves.x, halves.y)
+
+
+func _grid_half_extents() -> Vector2i:
+	var grid = _grid_manager()
+	if grid != null and grid.has_method("get_half_extents"):
+		return grid.get_half_extents()
+	return Vector2i(5, 3)
+
+
+func _active_sink_count() -> int:
+	if _sim == null or _sim.sinks == null:
+		return 0
+	return _sim.sinks.get_non_failed_sink_count()
+
+
+func _advance_spawn_timer(delta: float) -> void:
+	if run_state != RunStateScript.State.RUNNING or spawn_paused:
+		return
+	if phase_index < 0 or phase_index >= config.phases.size():
+		return
+	var phase: SpawnPhaseConfig = config.phases[phase_index]
+	if _active_sink_count() >= phase.active_sink_cap:
+		return
+	next_spawn_in -= delta
+	if next_spawn_in > 0.0:
+		return
+	var occupied: Dictionary = _position_finder.occupied_cells_from_grid()
+	var developing_blocked: Dictionary = _development_system.get_reserved_cells()
+	var spawn_result: Dictionary = _spawn_system.try_spawn_dynamic_sink(
+		phase,
+		rng,
+		occupied,
+		developing_blocked,
+	)
+	if not spawn_result.get("ok", false):
+		_schedule_next_spawn()
+		return
+	var tier: int = int(spawn_result.get("tier", 1))
+	var cell: Vector3i = spawn_result.get("cell", Vector3i.ZERO)
+	var development_id: int = _development_system.begin_sink_development(cell, tier)
+	if development_id < 0:
+		_schedule_next_spawn()
+		return
+	_schedule_next_spawn()
+
+
+func _schedule_next_spawn() -> void:
+	if config == null or phase_index >= config.phases.size():
+		return
+	var phase: SpawnPhaseConfig = config.phases[phase_index]
+	next_spawn_in = rng.randf_range(phase.spawn_interval_min, phase.spawn_interval_max)
+
+
+func _try_advance_phase() -> void:
+	if config == null:
+		return
+	# Only the immediate next phase is evaluated; phases cannot be skipped in one tick.
+	var next_index: int = phase_index + 1
+	if next_index >= config.phases.size():
+		return
+	var next_phase: SpawnPhaseConfig = config.phases[next_index]
+	if phase_elapsed < next_phase.min_duration:
+		return
+	if not _phase_trigger_met(next_phase):
+		return
+	var old_index: int = phase_index
+	phase_index = next_index
+	phase_elapsed = 0.0
+	summary.final_phase = phase_index
+	phase_changed.emit(old_index, phase_index)
+	_schedule_next_spawn()
+
+
+func _phase_trigger_met(phase: SpawnPhaseConfig) -> bool:
+	match phase.trigger_type:
+		SpawnPhaseConfig.TriggerType.IMMEDIATE:
+			return true
+		SpawnPhaseConfig.TriggerType.PROGRESS:
+			if _sim == null or _sim.progression_system == null:
+				return false
+			return _sim.progression_system.total_progress >= phase.progress_threshold
+		SpawnPhaseConfig.TriggerType.CYCLE_INDEX:
+			if _sim == null or _sim.progression_system == null:
+				return false
+			return _sim.progression_system.current_cycle_index >= phase.cycle_index_threshold
+	return false
+
+
+func catch_up_phases_after_load() -> void:
+	while true:
+		var next_index: int = phase_index + 1
+		if next_index >= config.phases.size():
+			break
+		if not _phase_trigger_met(config.phases[next_index]):
+			break
+		phase_index = next_index
+		phase_elapsed = 0.0
+
+
+func _on_sink_failed(sink_node_id: int, request_id: int) -> void:
+	# Failure identity pairs sink + request so duplicate sink_failed signals are ignored.
+	var failure_key := "%s:%s" % [sink_node_id, request_id]
+	if counted_failure_keys.has(failure_key):
+		return
+	counted_failure_keys[failure_key] = true
+	failure_count += 1
+	summary.sink_failures = failure_count
+	if failure_count >= config.failure_limit:
+		if run_state == RunStateScript.State.REWARD_SELECT:
+			pending_run_end = RunStateScript.State.LOST
+		else:
+			_trigger_loss()
+	_emit_summary()
+
+
+func _advance_sink_development(delta: float) -> void:
+	if _development_system == null:
+		return
+	_development_system.paused = false
+	_development_system.advance(delta)
+
+
+func _on_construction_completed(_development_id: int, cell: Vector3i, tier: int) -> void:
+	var grid = _grid_manager()
+	if grid == null:
+		return
+	var sink = PowerSinkScene.instantiate()
+	sink.set_tier(tier)
+	sink.awaiting_spawn_activation = true
+	sink.prepare_spawn_animation()
+	grid.add_entity(cell, sink)
+	summary.dynamic_sinks_spawned += 1
+	call_deferred("_finalize_spawned_sink", sink)
+
+
+func _finalize_spawned_sink(sink) -> void:
+	if sink == null or not is_instance_valid(sink):
+		return
+	var sink_node_id: int = _find_sink_node_id(sink)
+	if sink_node_id <= 0:
+		return
+	if sink.has_method("play_spawn_animation"):
+		sink.play_spawn_animation(func() -> void:
+			if _sim != null and _sim.sinks != null:
+				_sim.sinks.activate_sink_after_spawn(sink_node_id, -1.0)
+		)
+	else:
+		_sim.sinks.activate_sink_after_spawn(sink_node_id, -1.0)
+
+
+func _find_sink_node_id(sink) -> int:
+	if _sim == null or _sim.binding == null or sink == null:
+		return -1
+	for sink_node_id in _sim.sinks.get_all_sink_node_ids():
+		if _sim.binding.get_entity(sink_node_id) == sink:
+			return sink_node_id
+	return -1
+
+
+func _on_delivery_completed(_request_id: int, _sink_node_id: int) -> void:
+	summary.demands_delivered += 1
+	_emit_summary()
+
+
+func _on_reward_ready(_entry) -> void:
+	if run_state == RunStateScript.State.PAUSED:
+		_reward_prior_run_state = RunStateScript.State.PAUSED
+	elif run_state == RunStateScript.State.RUNNING:
+		_reward_prior_run_state = RunStateScript.State.RUNNING
+	spawn_paused = true
+	_set_run_state(RunStateScript.State.REWARD_SELECT)
+
+
+func _on_reward_resolved(_milestone_key: String, _choice) -> void:
+	if _sim.progression_system.peek_current_reward_entry() != null:
+		return
+	_finish_reward_pause_restore()
+
+
+func _on_super_reward_resolved(cycle_index: int, _milestone_key: String) -> void:
+	if cycle_index == _final_cycle_index:
+		_trigger_win()
+
+
+## Restores pre-reward run_state after queue empties. WON/LOST bypass RUNNING restore.
+func _finish_reward_pause_restore() -> void:
+	# Pending loss goes directly to LOST without an intermediate RUNNING frame.
+	if pending_run_end == RunStateScript.State.LOST:
+		_trigger_loss()
+		return
+	if pending_run_end == RunStateScript.State.WON:
+		_trigger_win()
+		return
+	if run_state == RunStateScript.State.WON or run_state == RunStateScript.State.LOST:
+		return
+	var restore_state: int = _reward_prior_run_state
+	spawn_paused = restore_state != RunStateScript.State.RUNNING
+	_set_run_state(restore_state)
+	if restore_state == RunStateScript.State.RUNNING:
+		_sim.set_simulation_paused(false, "reward_restore")
+	var game_state = _game_state()
+	if game_state != null and restore_state == RunStateScript.State.RUNNING:
+		game_state.game_state = game_state.NORMAL
+
+
+func _trigger_win() -> void:
+	spawn_paused = true
+	_set_run_state(RunStateScript.State.WON)
+	summary.result = "won"
+	summary.final_phase = phase_index
+	_sim.set_simulation_paused(true, "won")
+	_block_run_input()
+	win_triggered.emit(summary.to_dictionary())
+	_emit_summary()
+
+
+func _trigger_loss() -> void:
+	spawn_paused = true
+	_set_run_state(RunStateScript.State.LOST)
+	summary.result = "lost"
+	summary.final_phase = phase_index
+	_sim.set_simulation_paused(true, "lost")
+	_block_run_input()
+	loss_triggered.emit(summary.to_dictionary())
+	_emit_summary()
+
+
+func _set_run_state(new_state: int) -> void:
+	if run_state == new_state:
+		return
+	var old_state: int = run_state
+	run_state = new_state
+	run_state_changed.emit(old_state, new_state)
+
+
+func _block_run_input() -> void:
+	if _sim != null and _sim.upgrade_service != null:
+		_sim.upgrade_service.cancel_placement_mode()
+
+
+func _cancel_placement_modes() -> void:
+	if _sim == null:
+		return
+	if _sim.upgrade_service != null:
+		_sim.upgrade_service.cancel_placement_mode()
+	if _sim.placement != null and _sim.placement.has_method("reset_for_run"):
+		_sim.placement.reset_for_run()
+
+
+func _clear_run_entities() -> void:
+	var grid = _grid_manager()
+	if grid != null:
+		grid.clear_infrastructure(_sim)
+
+
+## Clears sim state but keeps subsystem Node instances and configure() wiring intact.
+func _reset_subsystems() -> void:
+	if _sim == null:
+		return
+	if _sim.packet_system != null:
+		_sim.packet_system.reset_for_run()
+	if _sim.dispatcher != null:
+		_sim.dispatcher.reset_for_run()
+	if _sim.generator_system != null:
+		_sim.generator_system.reset_for_run()
+	if _sim.transformer_system != null:
+		_sim.transformer_system.reset_for_run()
+	if _sim.sinks != null:
+		_sim.sinks.reset_for_run()
+	if _sim.generators != null:
+		_sim.generators.clear()
+	if _sim.transformers != null:
+		_sim.transformers.clear()
+	if _sim.binding != null:
+		_sim.binding.clear_all()
+	if _sim.graph != null:
+		_sim.graph.clear()
+	if _sim.progression_system != null:
+		_sim.progression_system.reset_for_run()
+
+
+func _connect_run_signals() -> void:
+	if _sim == null or _signals_connected:
+		return
+	if not _sim.sinks.sink_failed.is_connected(_on_sink_failed):
+		_sim.sinks.sink_failed.connect(_on_sink_failed)
+	if not _sim.sinks.delivery_completed.is_connected(_on_delivery_completed):
+		_sim.sinks.delivery_completed.connect(_on_delivery_completed)
+	if not _sim.progression_system.reward_ready.is_connected(_on_reward_ready):
+		_sim.progression_system.reward_ready.connect(_on_reward_ready)
+	if not _sim.progression_system.reward_resolved.is_connected(_on_reward_resolved):
+		_sim.progression_system.reward_resolved.connect(_on_reward_resolved)
+	if not _sim.progression_system.super_reward_resolved.is_connected(_on_super_reward_resolved):
+		_sim.progression_system.super_reward_resolved.connect(_on_super_reward_resolved)
+	if not _development_system.construction_completed.is_connected(_on_construction_completed):
+		_development_system.construction_completed.connect(_on_construction_completed)
+	_signals_connected = true
+
+
+func _disconnect_run_signals() -> void:
+	if _sim == null:
+		return
+	if _sim.sinks.sink_failed.is_connected(_on_sink_failed):
+		_sim.sinks.sink_failed.disconnect(_on_sink_failed)
+	if _sim.sinks.delivery_completed.is_connected(_on_delivery_completed):
+		_sim.sinks.delivery_completed.disconnect(_on_delivery_completed)
+	if _sim.progression_system.reward_ready.is_connected(_on_reward_ready):
+		_sim.progression_system.reward_ready.disconnect(_on_reward_ready)
+	if _sim.progression_system.reward_resolved.is_connected(_on_reward_resolved):
+		_sim.progression_system.reward_resolved.disconnect(_on_reward_resolved)
+	if _sim.progression_system.super_reward_resolved.is_connected(_on_super_reward_resolved):
+		_sim.progression_system.super_reward_resolved.disconnect(_on_super_reward_resolved)
+	if _development_system.construction_completed.is_connected(_on_construction_completed):
+		_development_system.construction_completed.disconnect(_on_construction_completed)
+	_signals_connected = false
+
+
+func _capture_player_pause_snapshot() -> RunPauseSnapshot:
+	var snapshot := RunPauseSnapshot.new()
+	snapshot.prior_run_state = run_state
+	if _sim.sinks != null:
+		snapshot.sink_paused = _sim.sinks.paused
+	if _sim.dispatcher != null:
+		snapshot.dispatcher_paused = _sim.dispatcher.paused
+	if _sim.generator_system != null:
+		snapshot.generator_paused = _sim.generator_system.paused
+	if _sim.transformer_system != null:
+		snapshot.transformer_paused = _sim.transformer_system.paused
+	if _sim.packet_system != null:
+		snapshot.packet_paused = _sim.packet_system.paused
+	snapshot.spawn_paused = spawn_paused
+	return snapshot
+
+
+func _restore_player_pause_snapshot(snapshot: RunPauseSnapshot) -> void:
+	if snapshot == null or _sim == null:
+		return
+	if _sim.sinks != null:
+		_sim.sinks.paused = snapshot.sink_paused
+	if _sim.dispatcher != null:
+		_sim.dispatcher.paused = snapshot.dispatcher_paused
+	if _sim.generator_system != null:
+		_sim.generator_system.paused = snapshot.generator_paused
+	if _sim.transformer_system != null:
+		_sim.transformer_system.paused = snapshot.transformer_paused
+	if _sim.packet_system != null:
+		_sim.packet_system.paused = snapshot.packet_paused
+	spawn_paused = snapshot.spawn_paused
+
+
+func _emit_summary() -> void:
+	summary_changed.emit(summary.to_dictionary())
+
+
+func _grid_manager():
+	return get_node_or_null("/root/GridManager")
+
+
+func _game_state():
+	return get_node_or_null("/root/GameState")

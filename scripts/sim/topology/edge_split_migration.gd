@@ -1,4 +1,5 @@
 extends RefCounted
+## Records one edge split for route and packet migration (original_edge_id preserved upstream).
 class_name EdgeSplitMigration
 
 var original_edge_id: int = -1

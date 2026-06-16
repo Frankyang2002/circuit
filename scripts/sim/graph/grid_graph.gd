@@ -1,4 +1,6 @@
 extends RefCounted
+## Authoritative logical grid: nodes, edges, adjacency, and topology revision.
+## Does not own scene visuals; GridGraphBinding maps edges to Wire nodes.
 class_name GridGraph
 
 const GraphNodeKind = preload("graph_node_kind.gd")
@@ -661,6 +663,7 @@ func _evaluate_split_and_add(
 		original_wire_type = int(original_edge.get_wire_type())
 	var resolved_branch_type: int = branch_wire_type if branch_wire_type >= 0 else 0
 
+	# existing_edge_id is updated in place (upstream); continuation keeps original wire type.
 	_update_edge_in_place(existing_edge_id, from_node_id, junction_id, path_a)
 	_commit_edge(continuation_edge_id, junction_id, to_node_id, path_b, original_wire_type)
 	_commit_edge(

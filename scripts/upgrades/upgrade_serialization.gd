@@ -1,4 +1,5 @@
 extends RefCounted
+## Serializes UpgradeState levels and inventory; modifiers are rebuilt on load.
 class_name UpgradeSerialization
 
 const SAVE_VERSION: int = 1

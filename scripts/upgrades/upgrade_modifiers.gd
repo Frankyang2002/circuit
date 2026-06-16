@@ -1,4 +1,5 @@
 extends RefCounted
+## Derived speed/duration multipliers from UpgradeState. Rebuilt on apply and load.
 class_name UpgradeModifiers
 
 const PacketMovementConfig = preload("../sim/packet/packet_movement_config.gd")
@@ -63,6 +64,7 @@ func get_edge_wire_speed_multiplier(edge_id: int) -> float:
 	return 1.0
 
 
+## Base tier × global × tier-specific × edge wire type. Shared by movement and route scoring.
 func get_effective_packet_speed(tier: int, edge_id: int) -> float:
 	var base_speed: float = PacketMovementConfig.base_speed_cells_per_second(tier)
 	return (

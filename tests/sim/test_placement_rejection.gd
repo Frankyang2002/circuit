@@ -242,7 +242,7 @@ func _run_inventory_change_tests() -> void:
 		var delete_result = sim.placement.delete_connection_at_cell(Vector3i(1, 0, 0))
 		_runner.assert_result_not_null(delete_result, "RJ11 delete returns result")
 		_runner.assert_true(delete_result.ok, "RJ11 delete succeeds")
-		_runner.assert_eq(sim.placement.test_wire_inventory, before - 3, "RJ11 inventory not refunded on delete")
+		_runner.assert_eq(sim.placement.test_wire_inventory, before, "RJ11 inventory refunded on delete")
 		_runner.assert_eq(delete_result.edge_id, edge_id, "RJ11 deleted edge id tracked")
 	)
 

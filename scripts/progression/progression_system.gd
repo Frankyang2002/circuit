@@ -1,4 +1,7 @@
 extends Node
+## Owns cumulative progress, milestone queue, and reward pause snapshots.
+## Collaborates with UpgradeService for candidate generation and application.
+## Does not own run_state or spatial simulation; RunDirector restores pause when present.
 class_name ProgressionSystem
 
 const ProgressionCycleLibrary = preload("progression_cycle_library.gd")
@@ -14,14 +17,21 @@ const ProgressionDefaults = preload("progression_defaults.gd")
 const SimulationPauseSnapshot = preload("simulation_pause_snapshot.gd")
 const DemandRequestState = preload("../sim/demand/demand_request_state.gd")
 
+## Emitted after a successful delivery increases total_progress (gameplay only).
 signal progress_changed(old_value: int, new_value: int)
+## Emitted when a milestone threshold is crossed (enqueue time, not resolution).
 signal milestone_triggered(milestone_data: Dictionary)
 signal reward_queue_changed(pending_count: int)
+## Emitted when the reward modal should open for the FIFO queue head.
 signal reward_ready(entry)
+## Emitted after a reward is successfully applied and popped from the queue.
 signal reward_resolved(milestone_key: String, choice_index: int)
 signal cycle_completed(cycle_index: int)
+## Emitted only after SUPER resolution advances the cycle, not on threshold cross.
 signal cycle_changed(old_index: int, new_index: int)
 signal progression_completed()
+## Emitted when a SUPER reward is resolved (after apply, not on queue).
+signal super_reward_resolved(cycle_index: int, milestone_key: String)
 signal snapshot_changed(snapshot: Dictionary)
 
 const SAVE_VERSION: int = 1
@@ -83,6 +93,7 @@ func get_current_cycle() -> ProgressionCycleConfig:
 	return _cycle_library.cycles[current_cycle_index]
 
 
+## Credits progress for a delivered request. Duplicate request_ids are ignored.
 func on_delivery_completed(request_id: int, _sink_node_id: int) -> void:
 	if not active:
 		return
@@ -129,6 +140,7 @@ func resolve_current_reward(choice_index: int) -> void:
 	_finalize_reward_resolution(entry, choice_index)
 
 
+## Applies upgrade via UpgradeService first; progression resolves only on success.
 func resolve_current_reward_by_upgrade_id(upgrade_id: String) -> Dictionary:
 	if not active or _reward_queue.is_empty():
 		return {"ok": false, "reason": "no_active_reward"}
@@ -168,6 +180,8 @@ func _finalize_reward_resolution(entry, choice_value) -> void:
 	_reward_queue_changed()
 
 	if was_super:
+		super_reward_resolved.emit(resolved_cycle_index, entry.milestone_key)
+		# Cycle advances here, after SUPER resolution — not when the threshold is crossed.
 		_advance_cycle_after_super(resolved_cycle_index)
 
 	if _reward_queue.is_empty():
@@ -266,6 +280,7 @@ func _evaluate_progress_change(old_progress: int, new_progress: int) -> void:
 	var cycle: ProgressionCycleConfig = get_current_cycle()
 	if cycle == null:
 		return
+	# Milestone thresholds are relative to cycle_start_progress within the current cycle interval.
 	var crossed: Array = ProgressionMilestoneEvaluator.find_crossed_milestones(
 		cycle,
 		cycle_start_progress,
@@ -285,6 +300,7 @@ func _evaluate_progress_change(old_progress: int, new_progress: int) -> void:
 		entry.reward_type = int(data.get("reward_type", RewardType.Type.MINOR))
 		entry.threshold = int(data.get("threshold", 0))
 		entry.cycle_index = current_cycle_index
+		# FIFO enqueue preserves threshold sort order from find_crossed_milestones.
 		_reward_queue.enqueue(entry)
 		_pending_key_set[key] = true
 		milestone_triggered.emit(data.duplicate(true))
@@ -356,6 +372,11 @@ func _apply_reward_pause() -> void:
 
 func _restore_pause_after_rewards() -> void:
 	if not _reward_pause_active:
+		return
+	# When RunDirector is present it owns pause restoration via _finish_reward_pause_restore.
+	if _sim != null and _sim.get("run_director") != null and _sim.run_director != null:
+		_reward_pause_active = false
+		_pause_snapshot = null
 		return
 	var snapshot: SimulationPauseSnapshot = _pause_snapshot
 	_reward_pause_active = false
@@ -460,3 +481,22 @@ func _build_snapshot() -> Dictionary:
 
 func _emit_snapshot() -> void:
 	snapshot_changed.emit(get_snapshot())
+
+
+## Clears progress and queue; total_progress does not persist across runs.
+func reset_for_run() -> void:
+	total_progress = 0
+	current_cycle_index = 0
+	current_super_target = 100
+	cycle_start_progress = 0
+	cycle_entry_progress = 0
+	_claimed_milestone_keys.clear()
+	_triggered_milestone_keys.clear()
+	_processed_request_ids.clear()
+	_resolved_reward_log.clear()
+	_pending_key_set.clear()
+	_reward_queue.load_entries([])
+	_pause_snapshot = null
+	_reward_pause_active = false
+	_apply_cycle_index(0, false)
+	_emit_snapshot()

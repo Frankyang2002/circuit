@@ -156,10 +156,21 @@ func _run_orphan_prune_tests() -> void:
 		_runner.assert_true(upstream_id in preview.edge_ids, "OP7 preview includes selected edge")
 
 		var inventory_before = sim.placement.test_wire_inventory
+		var delete_preview = sim.placement.preview_deletion_at_cell(Vector3i(2, 0, 0))
+		var refund_total: int = 0
+		var refund_map: Dictionary = sim.placement.calculate_wire_refund_for_edges(
+			GraphOpResult.int_array_from(delete_preview.edge_ids)
+		)
+		for wire_type_key in refund_map.keys():
+			refund_total += int(refund_map[wire_type_key])
 		var delete_upstream = sim.placement.delete_connection_at_cell(Vector3i(2, 0, 0))
 		_runner.assert_true(delete_upstream.ok, "OP8 upstream delete succeeds")
 		_runner.assert_eq(sim.graph.get_all_edge_ids().size(), 0, "OP8 upstream delete prunes sink fragments")
-		_runner.assert_eq(sim.placement.test_wire_inventory, inventory_before, "OP8 inventory not refunded on delete")
+		_runner.assert_eq(
+			sim.placement.test_wire_inventory,
+			inventory_before + refund_total,
+			"OP8 inventory refunded on delete",
+		)
 
 		var sim_b = _harness()
 		var g = sim_b.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))

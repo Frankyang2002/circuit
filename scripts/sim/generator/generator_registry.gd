@@ -1,4 +1,5 @@
 extends RefCounted
+## Per-node generator capability. Universal nodes produce all tiers; dedicated nodes one tier.
 class_name GeneratorRegistry
 
 const EnergyTier = preload("../energy/energy_tier.gd")
@@ -160,6 +161,11 @@ func _tiers_equal(a: Array[int], b: Array[int]) -> bool:
 		if a[i] != b[i]:
 			return false
 	return true
+
+
+func clear() -> void:
+	_generators.clear()
+	_bump_revision()
 
 
 func _bump_revision() -> void:

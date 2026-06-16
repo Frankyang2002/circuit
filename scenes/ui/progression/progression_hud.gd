@@ -4,11 +4,15 @@ class_name ProgressionHud
 const ProgressionBarScene = preload("res://scenes/ui/progression/progression_bar.tscn")
 const RewardSelectionScene = preload("res://scenes/ui/rewards/reward_selection.tscn")
 const UpgradeToolsPanelScene = preload("res://scenes/ui/upgrades/upgrade_tools_panel.tscn")
+const RunHudScene = preload("res://scenes/ui/run/run_hud.tscn")
+const InventoryBarScene = preload("res://scenes/ui/inventory/inventory_bar.tscn")
 
 var _sim = null
 var _progression_bar: ProgressionBar
 var _reward_selection: RewardSelection
 var _upgrade_tools: CanvasLayer
+var _run_hud: CanvasLayer
+var _inventory_bar: InventoryBar
 
 
 func _ready() -> void:
@@ -20,6 +24,11 @@ func _ready() -> void:
 	_reward_selection.choice_selected.connect(_on_reward_choice_selected)
 	_upgrade_tools = UpgradeToolsPanelScene.instantiate() as CanvasLayer
 	add_child(_upgrade_tools)
+	_upgrade_tools.visible = false
+	_inventory_bar = InventoryBarScene.instantiate() as InventoryBar
+	add_child(_inventory_bar)
+	_run_hud = RunHudScene.instantiate() as CanvasLayer
+	add_child(_run_hud)
 	_bind_simulation()
 
 
@@ -40,6 +49,10 @@ func _bind_simulation() -> void:
 		progression.reward_ready.connect(_on_reward_ready)
 	if _upgrade_tools != null and _upgrade_tools.has_method("bind_simulation"):
 		_upgrade_tools.bind_simulation(_sim)
+	if _inventory_bar != null and _inventory_bar.has_method("bind_simulation"):
+		_inventory_bar.bind_simulation(_sim)
+	if _run_hud != null and _run_hud.has_method("bind_simulation"):
+		_run_hud.bind_simulation(_sim)
 	_on_snapshot_changed(progression.get_snapshot())
 
 

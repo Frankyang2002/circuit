@@ -1,4 +1,7 @@
 extends Node
+## Root simulation coordinator: owns graph, binding, placement, and child systems.
+## Wires infrastructure registration from GridManager into logical subsystems.
+## Does not own spatial grid cells (GridManager) or run lifecycle (RunDirector).
 class_name LevelSimulation
 
 const GridGraph = preload("graph/grid_graph.gd")
@@ -6,6 +9,7 @@ const GridGraphBinding = preload("grid_graph_binding.gd")
 const PlacementController = preload("placement_controller.gd")
 const GraphNodeKind = preload("graph/graph_node_kind.gd")
 const SinkSystem = preload("sink/sink_system.gd")
+const SinkState = preload("sink/sink_state.gd")
 const GeneratorRegistry = preload("generator/generator_registry.gd")
 const GeneratorSystem = preload("generator/generator_system.gd")
 const DemandDispatcher = preload("dispatch/demand_dispatcher.gd")
@@ -20,6 +24,7 @@ const TransformerSystem = preload("transformer/transformer_system.gd")
 const ProgressionSystem = preload("../progression/progression_system.gd")
 const ProgressionDefaults = preload("../progression/progression_defaults.gd")
 const UpgradeService = preload("../upgrades/upgrade_service.gd")
+const BuildingPlacementService = preload("building_placement_service.gd")
 
 var graph: GridGraph
 var binding: GridGraphBinding
@@ -33,6 +38,14 @@ var transformers: TransformerRegistry
 var transformer_system: TransformerSystem
 var progression_system: ProgressionSystem
 var upgrade_service: UpgradeService
+var building_placement: BuildingPlacementService
+var run_director: RunDirector
+var autostart_run: bool = true
+
+const RunDirector = preload("res://scripts/run/run_director.gd")
+
+## Emitted after subsystems are configured and GridManager is registered.
+signal startup_ready()
 
 
 func _ready() -> void:
@@ -62,6 +75,11 @@ func _ready() -> void:
 	upgrade_service = UpgradeService.new()
 	upgrade_service.name = "UpgradeService"
 	add_child(upgrade_service)
+	building_placement = BuildingPlacementService.new()
+	building_placement.configure(self)
+	run_director = RunDirector.new()
+	run_director.name = "RunDirector"
+	add_child(run_director)
 	generator_system.configure(self)
 	dispatcher.configure(self)
 	packet_system.configure(self)
@@ -69,13 +87,19 @@ func _ready() -> void:
 	upgrade_service.configure(self)
 	progression_system.configure(self, ProgressionDefaults.build_default_library())
 	sinks.configure(self)
-	sinks.sink_failed.connect(_on_sink_failed)
 	sinks.delivery_completed.connect(progression_system.on_delivery_completed)
-	GridManager.register_level_simulation(self)
+	run_director.configure(self)
+	run_director.bind_startup(self)
+	var grid = get_node_or_null("/root/GridManager")
+	if grid != null:
+		grid.register_level_simulation(self)
 	_register_existing_infrastructure()
+	startup_ready.emit()
 
 
 func _process(delta: float) -> void:
+	if run_director != null:
+		run_director.advance(delta)
 	if not _simulation_should_run():
 		return
 	sinks.advance(delta)
@@ -85,6 +109,7 @@ func _process(delta: float) -> void:
 	packet_system.advance(delta)
 
 
+## Preview-only: returns false if split would orphan committed routes or packets.
 func validate_topology_split(graph_result) -> bool:
 	if graph_result == null or graph_result.topology_change == null:
 		return true
@@ -123,6 +148,7 @@ func notify_topology_changed(graph_result = null) -> void:
 	_finalize_topology_notifications()
 
 
+## Applies route replacements and packet migrations atomically for each split.
 func apply_topology_change(graph_result) -> bool:
 	if graph_result == null:
 		_finalize_topology_notifications()
@@ -189,6 +215,7 @@ func _finalize_topology_notifications() -> void:
 
 
 func notify_topology_changed_legacy() -> void:
+	# Legacy entry point; same finalize path as graph-only topology notifications.
 	_finalize_topology_notifications()
 
 
@@ -197,6 +224,7 @@ func notify_generators_changed() -> void:
 		dispatcher.mark_generators_dirty()
 
 
+## Sets paused on all tick subsystems together (reward pause, player pause, win/loss).
 func set_simulation_paused(paused: bool, _reason: String = "") -> void:
 	if sinks != null:
 		sinks.paused = paused
@@ -210,6 +238,7 @@ func set_simulation_paused(paused: bool, _reason: String = "") -> void:
 		packet_system.paused = paused
 
 
+## Restores per-subsystem paused flags from SimulationPauseSnapshot (test path).
 func restore_simulation_pause_snapshot(snapshot) -> void:
 	if snapshot == null:
 		return
@@ -225,12 +254,41 @@ func restore_simulation_pause_snapshot(snapshot) -> void:
 		packet_system.paused = snapshot.packet_paused
 
 
+func get_run_director() -> RunDirector:
+	return run_director
+
+
+func is_placement_input_allowed() -> bool:
+	if run_director == null:
+		return _game_state_normal()
+	return run_director.is_placement_input_allowed()
+
+
+func refresh_grid_bounds() -> void:
+	if run_director != null and run_director.has_method("refresh_spawn_grid_bounds"):
+		run_director.refresh_spawn_grid_bounds()
+
+
+func expand_playfield(cells_per_axis: int) -> void:
+	var grid = get_node_or_null("/root/GridManager")
+	if grid == null:
+		return
+	grid.expand_field(cells_per_axis, cells_per_axis)
+
+
+func _game_state_normal() -> bool:
+	var gs = get_node_or_null("/root/GameState")
+	if gs == null:
+		return true
+	return gs.game_state == gs.NORMAL
+
+
 func _simulation_should_run() -> bool:
+	if run_director != null and run_director.run_state != RunState.State.RUNNING:
+		return false
 	if sinks.paused:
 		return false
-	if GameState == null:
-		return true
-	return GameState.game_state == GameState.NORMAL
+	return _game_state_normal()
 
 
 func register_infrastructure(entity: Entity) -> void:
@@ -300,8 +358,11 @@ func unregister_infrastructure(entity: Entity) -> void:
 
 
 func _register_existing_infrastructure() -> void:
-	for cell in GridManager.grid.keys():
-		var entity: Entity = GridManager.get_infrastructure(cell)
+	var grid = get_node_or_null("/root/GridManager")
+	if grid == null:
+		return
+	for cell in grid.grid.keys():
+		var entity: Entity = grid.get_infrastructure(cell)
 		if entity != null:
 			register_infrastructure(entity)
 
@@ -314,11 +375,23 @@ func _bind_entity_proxy(entity: Entity, node_id: int) -> void:
 	entity.bind_simulation_proxy(self, node_id)
 
 
+const RunState = preload("../run/run_state.gd")
+
 func _register_sink_entity(node_id: int, entity: Entity) -> void:
 	var tier: int = 1
+	var initial_duration: float = -1.0
+	var registration_options: Dictionary = {}
 	if entity is PowerSink:
 		tier = maxi(1, entity.demand_tier)
-	sinks.register_sink(node_id, tier)
+		initial_duration = entity.configured_initial_powered_duration
+		if entity.is_starting_sink:
+			registration_options["start_demanding_on_run_start"] = true
+		elif entity.configured_grace_period >= 0.0:
+			registration_options["grace_period"] = entity.configured_grace_period
+		if entity.awaiting_spawn_activation:
+			registration_options["start_state"] = SinkState.State.SPAWN_ANIMATING
+			registration_options["spawn_animation_complete"] = false
+	sinks.register_sink(node_id, tier, initial_duration, registration_options)
 
 
 func _register_transformer_entity(node_id: int, entity: Entity) -> void:
@@ -382,11 +455,6 @@ func _handle_generator_unavailable(node_id: int, reason: String) -> void:
 		affected_request_ids = generator_system.on_generator_disabled(node_id)
 	for request_id in affected_request_ids:
 		dispatcher.release_committed_request(request_id, reason)
-
-
-func _on_sink_failed(_sink_node_id: int, _request_id: int) -> void:
-	if GameManager != null:
-		GameManager.game_over()
 
 
 func _kind_for_entity(entity: Entity):

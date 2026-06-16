@@ -1,4 +1,7 @@
 extends CanvasLayer
+## HUD for spending upgrade inventory during RUNNING.
+## Listens to UpgradeService.summary_changed and inventory_changed; emits no sim signals.
+## Buttons call begin_*_placement / begin_speed_token_mode / cancel_placement_mode only.
 class_name UpgradeToolsPanel
 
 @onready var summary_label: Label = $Panel/VBox/SummaryLabel
@@ -31,6 +34,7 @@ func _ready() -> void:
 		cancel_button.pressed.connect(_on_cancel_pressed)
 
 
+## Wires UpgradeService placement signals to button handlers (see _ready connections).
 func bind_simulation(level_simulation) -> void:
 	_sim = level_simulation
 	if _sim == null or _sim.upgrade_service == null:

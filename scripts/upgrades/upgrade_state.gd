@@ -23,6 +23,7 @@ func register_infrastructure_node(node_id: int) -> int:
 
 
 func remove_infrastructure_node(node_id: int) -> void:
+	# Local speed token counts are discarded on unregister; tokens are not refunded.
 	local_speed_token_count_by_node.erase(node_id)
 	local_assignment_generation_by_node.erase(node_id)
 

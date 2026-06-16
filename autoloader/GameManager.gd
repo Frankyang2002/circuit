@@ -70,8 +70,6 @@ func _ready() -> void:
 # Timer for each cycle
 func _process(delta: float) -> void:
 	if not legacy_progression_enabled:
-		if cycle_active:
-			_process_cycle_timer(delta)
 		return
 	if GameState.game_state == GameState.NORMAL:
 		if power_progression in power_checkpoints:
@@ -168,6 +166,7 @@ func generate_rewards(dict:Dictionary):
 			var new_powersource:PowerSource = GridManager.PowerSourceScene.instantiate()
 			GridManager.add_child(new_powersource)
 			new_powersource.hide()
+			new_powersource.is_universal = false
 			new_powersource.set_tier(dict["tier"])
 			entity_reward_placement(new_powersource)
 		"Transformer":

@@ -186,7 +186,7 @@ static func _def(
 	inventory_amount: int,
 	max_level: int,
 	repeatable: bool,
-	tags: Array,
+	tags: Array = []
 ) -> UpgradeDefinition:
 	var d := UpgradeDefinition.new()
 	d.upgrade_id = upgrade_id

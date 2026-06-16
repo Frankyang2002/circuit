@@ -1,4 +1,6 @@
 extends Node
+## Owns sink lifecycle timers, demand requests, and delivery/failure transitions.
+## Emits delivery_completed for real gameplay deliveries and debug_deliver_* helpers.
 class_name SinkSystem
 
 const DemandRequest = preload("../demand/demand_request.gd")
@@ -9,16 +11,20 @@ const SinkState = preload("sink_state.gd")
 const SinkTimingConfig = preload("sink_timing_config.gd")
 const SimRandom = preload("../sim_random.gd")
 
+## New UNASSIGNED demand after powered timer expires (gameplay only).
 signal request_created(request_id: int, sink_node_id: int)
 signal sink_state_changed(sink_node_id: int, old_state: int, new_state: int)
 signal request_delivered(request_id: int, sink_node_id: int)
+## Emitted on successful deliver_request and debug_deliver_* (progression listens).
 signal delivery_completed(request_id: int, sink_node_id: int)
 signal request_reserved(request_id: int, route_id: int, generator_node_id: int)
 signal request_unassigned(request_id: int, reason: String)
 signal request_became_terminal(request_id: int, final_state: int)
+## Emitted when request deadline passes without delivery (gameplay only).
 signal sink_failed(sink_node_id: int, request_id: int)
 signal sink_entered_critical(sink_node_id: int, request_id: int, remaining: float)
 signal sink_runtime_changed(sink_node_id: int)
+signal sink_activated(sink_node_id: int)
 
 const NOT_FOUND_ID: int = -1
 
@@ -26,6 +32,7 @@ var timing := SinkTimingConfig.new()
 var random: SimRandom = SimRandom.new()
 var paused: bool = false
 var time_scale: float = 1.0
+var run_grace_active: bool = false
 
 var _level_sim = null
 var _sim_time: float = 0.0
@@ -49,22 +56,73 @@ func register_sink(
 	sink_node_id: int,
 	required_energy_tier: int,
 	initial_powered_duration: float = -1.0,
+	registration_options: Dictionary = {},
 ) -> void:
 	if _sink_states.has(sink_node_id):
 		return
 	var runtime := SinkRuntimeState.new()
 	runtime.sink_node_id = sink_node_id
 	runtime.required_energy_tier = required_energy_tier
-	runtime.state = SinkState.State.POWERED
-	if initial_powered_duration >= 0.0:
-		runtime.powered_remaining = initial_powered_duration
+	var grace_period: float = float(registration_options.get("grace_period", 0.0))
+	var start_state: int = int(registration_options.get("start_state", -1))
+	runtime.pending_powered_duration = initial_powered_duration
+	runtime.spawn_animation_complete = bool(
+		registration_options.get("spawn_animation_complete", true)
+	)
+	if grace_period > 0.0:
+		runtime.state = SinkState.State.UNPOWERED
+		runtime.grace_remaining = grace_period
+		runtime.powered_remaining = 0.0
+	elif start_state == SinkState.State.SPAWN_ANIMATING:
+		runtime.state = SinkState.State.SPAWN_ANIMATING
+		runtime.spawn_animation_complete = false
+		runtime.powered_remaining = 0.0
+	elif start_state == SinkState.State.UNPOWERED:
+		runtime.state = SinkState.State.UNPOWERED
+		runtime.powered_remaining = 0.0
+	elif bool(registration_options.get("start_demanding_on_run_start", false)):
+		runtime.state = SinkState.State.UNPOWERED
+		runtime.powered_remaining = 0.0
+		runtime.start_demanding_on_run_start = true
 	else:
-		runtime.powered_remaining = random.jittered_duration(
-			timing.powered_duration,
-			timing.initial_duration_jitter_fraction,
-		)
+		runtime.state = SinkState.State.POWERED
+		if initial_powered_duration >= 0.0:
+			runtime.powered_remaining = initial_powered_duration
+		else:
+			runtime.powered_remaining = random.jittered_duration(
+				timing.powered_duration,
+				timing.initial_duration_jitter_fraction,
+			)
 	_sink_states[sink_node_id] = runtime
 	sink_runtime_changed.emit(sink_node_id)
+
+
+func set_run_grace_active(active: bool) -> void:
+	run_grace_active = active
+	if not active:
+		return
+	for sink_node_id in _sink_states.keys():
+		var runtime: SinkRuntimeState = _sink_states[sink_node_id]
+		if not runtime.start_demanding_on_run_start:
+			continue
+		if runtime.state == SinkState.State.FAILED:
+			continue
+		runtime.start_demanding_on_run_start = false
+		_create_request(runtime)
+
+
+func activate_sink_after_spawn(sink_node_id: int, initial_powered_duration: float = -1.0) -> void:
+	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
+	if runtime == null:
+		return
+	if runtime.state != SinkState.State.SPAWN_ANIMATING:
+		return
+	if initial_powered_duration >= 0.0:
+		runtime.pending_powered_duration = initial_powered_duration
+	runtime.powered_remaining = 0.0
+	runtime.spawn_animation_complete = true
+	_create_request(runtime)
+	sink_activated.emit(sink_node_id)
 
 
 func unregister_sink(sink_node_id: int) -> void:
@@ -83,6 +141,15 @@ func get_all_sink_node_ids() -> Array[int]:
 		ids.append(int(sink_node_id))
 	ids.sort()
 	return ids
+
+
+func get_non_failed_sink_count() -> int:
+	var count: int = 0
+	for sink_node_id in _sink_states.keys():
+		var runtime: SinkRuntimeState = _sink_states[sink_node_id]
+		if runtime.state != SinkState.State.FAILED:
+			count += 1
+	return count
 
 
 func get_runtime_state(sink_node_id: int) -> SinkRuntimeState:
@@ -228,6 +295,7 @@ func rollback_transit(request_id: int) -> bool:
 	return true
 
 
+## Validates IN_TRANSIT packet match; emits delivery_completed on success.
 func deliver_request(request_id: int, packet_id: int) -> bool:
 	var request: DemandRequest = _requests.get(request_id)
 	if request == null:
@@ -327,10 +395,30 @@ func _advance_sink(sink_node_id: int, delta: float) -> void:
 	match runtime.state:
 		SinkState.State.POWERED:
 			_advance_powered(runtime, delta)
+		SinkState.State.UNPOWERED:
+			_advance_unpowered(runtime, delta)
 		SinkState.State.REQUESTING, SinkState.State.CRITICAL:
 			_advance_requesting(runtime, delta)
-		SinkState.State.FAILED:
+		SinkState.State.FAILED, SinkState.State.SPAWN_ANIMATING:
 			pass
+
+
+func _advance_unpowered(runtime: SinkRuntimeState, delta: float) -> void:
+	if runtime.grace_remaining > 0.0:
+		if not run_grace_active:
+			return
+		runtime.grace_remaining -= delta
+		if runtime.grace_remaining > 0.0:
+			return
+		runtime.grace_remaining = 0.0
+	var duration: float = runtime.pending_powered_duration
+	if duration < 0.0:
+		duration = random.jittered_duration(
+			timing.powered_duration,
+			timing.initial_duration_jitter_fraction,
+		)
+	runtime.powered_remaining = duration
+	_set_sink_state(runtime, SinkState.State.POWERED)
 
 
 func _advance_powered(runtime: SinkRuntimeState, delta: float) -> void:
@@ -458,3 +546,48 @@ func _set_sink_state(runtime: SinkRuntimeState, new_state: SinkState.State) -> v
 	runtime.state = new_state
 	sink_state_changed.emit(runtime.sink_node_id, old_state, new_state)
 	sink_runtime_changed.emit(runtime.sink_node_id)
+
+
+func reset_for_run() -> void:
+	_sim_time = 0.0
+	_next_request_id = 1
+	_sink_states.clear()
+	_requests.clear()
+	_request_history.clear()
+	_active_request_by_sink.clear()
+	paused = false
+	run_grace_active = false
+
+
+func runtime_to_dictionary(sink_node_id: int) -> Dictionary:
+	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
+	if runtime == null:
+		return {}
+	return {
+		"sink_node_id": runtime.sink_node_id,
+		"required_energy_tier": runtime.required_energy_tier,
+		"state": int(runtime.state),
+		"powered_remaining": runtime.powered_remaining,
+		"active_request_id": runtime.active_request_id,
+		"grace_remaining": runtime.grace_remaining,
+		"pending_powered_duration": runtime.pending_powered_duration,
+		"spawn_animation_complete": runtime.spawn_animation_complete,
+		"start_demanding_on_run_start": runtime.start_demanding_on_run_start,
+	}
+
+
+func load_runtime_from_dictionary(data: Dictionary) -> void:
+	var sink_node_id: int = int(data.get("sink_node_id", -1))
+	if sink_node_id < 0:
+		return
+	var runtime := SinkRuntimeState.new()
+	runtime.sink_node_id = sink_node_id
+	runtime.required_energy_tier = int(data.get("required_energy_tier", 1))
+	runtime.state = int(data.get("state", SinkState.State.POWERED))
+	runtime.powered_remaining = float(data.get("powered_remaining", 0.0))
+	runtime.active_request_id = int(data.get("active_request_id", NOT_FOUND_ID))
+	runtime.grace_remaining = float(data.get("grace_remaining", 0.0))
+	runtime.pending_powered_duration = float(data.get("pending_powered_duration", -1.0))
+	runtime.spawn_animation_complete = bool(data.get("spawn_animation_complete", true))
+	runtime.start_demanding_on_run_start = bool(data.get("start_demanding_on_run_start", false))
+	_sink_states[sink_node_id] = runtime

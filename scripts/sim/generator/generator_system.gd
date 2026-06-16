@@ -1,4 +1,6 @@
 extends Node
+## Per-generator production queues. Universal and dedicated generators share this system.
+## Job duration is fixed at enqueue; speed upgrades affect only future jobs.
 class_name GeneratorSystem
 
 const ProductionJob = preload("production_job.gd")
@@ -99,6 +101,7 @@ func enqueue_for_request(
 	var request = _sim.sinks.get_request(request_id)
 	if request == null:
 		return false
+	# Duration snapshot at enqueue — active jobs keep this value if upgrades change later.
 	var duration: float = _production_duration_for_job(required_energy_tier, runtime)
 	var job := ProductionJob.new(
 		_next_job_id,
@@ -391,6 +394,17 @@ func _cleanup_terminal_jobs() -> void:
 
 func _on_request_became_terminal(request_id: int, _final_state: int) -> void:
 	cancel_job_for_request(request_id, "request_terminal")
+
+
+func reset_for_run() -> void:
+	_next_job_id = 1
+	_availability_revision = 0
+	_jobs.clear()
+	_request_to_job.clear()
+	_route_to_job.clear()
+	_queues.clear()
+	_sim_time = 0.0
+	paused = false
 
 
 func _bump_availability() -> void:

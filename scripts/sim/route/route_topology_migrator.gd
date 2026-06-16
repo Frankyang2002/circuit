@@ -1,4 +1,6 @@
 extends RefCounted
+## Builds CommittedRoute replacements when an edge splits.
+## original_edge_id stays on the upstream segment; routes migrate atomically via LevelSimulation.
 class_name RouteTopologyMigrator
 
 const CommittedRoute = preload("committed_route.gd")
