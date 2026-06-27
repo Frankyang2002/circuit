@@ -13,7 +13,7 @@ static func validate(config: RunConfig, grid_half_width: int = 9, grid_half_heig
 		return {"ok": false, "reason": "missing_config"}
 	if config.failure_limit <= 0:
 		return {"ok": false, "reason": "failure_limit_must_be_positive"}
-	if config.starting_standard_wire < 0 or config.starting_fast_wire < 0:
+	if config.starting_standard_wire < 0:
 		return {"ok": false, "reason": "negative_starting_inventory"}
 	if config.phases.is_empty():
 		return {"ok": false, "reason": "no_phases"}

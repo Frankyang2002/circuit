@@ -155,12 +155,7 @@ func _run_rejection_code_tests() -> void:
 		sim.graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(3, 0, 0))
 
 		var sink_draft = sim.placement.begin_draft(Vector3i(3, 0, 0))
-		_runner.assert_false(sink_draft.is_active, "RJ6 sink start inactive")
-		_runner.assert_eq(
-			sink_draft.reject_code,
-			GraphOpResult.Code.PORT_VIOLATION,
-			"RJ6 sink port violation code",
-		)
+		_runner.assert_true(sink_draft.is_active, "RJ6 sink start active")
 
 		var diagonal = PlacementDraft.new()
 		diagonal.is_active = true

@@ -2,31 +2,47 @@ extends RefCounted
 class_name TierVisuals
 
 const GENERATOR_PATHS: Dictionary = {
-	1: "circle/circle_generator.png",
-	2: "triangle/triangle_generator.png",
-	3: "diamond/diamond_generator.png",
-	4: "pentagon/pentagon_generator.png",
-	5: "hexagon/hexagon_generator.png",
+	1: "place/gen/placecircgen.png",
+	2: "place/gen/placetrigen.png",
+	3: "place/gen/placediagen.png",
+	4: "place/gen/placepentgen.png",
+	5: "place/gen/placehexgen.png",
 }
 
 const SINK_PATHS: Dictionary = {
-	1: "circle/circle_sink.png",
-	2: "triangle/triangle_sink.png",
-	3: "diamond/diamond_sink.png",
-	4: "pentagon/pentagon_sink.png",
-	5: "hexagon/hexagon_sink.png",
+	1: "place/sinks/green/green1.png",
+	2: "place/sinks/blue/blue1.png",
+	3: "place/sinks/cyan/cyan1.png",
+	4: "place/sinks/orange/orange1.png",
+	5: "place/sinks/red/redsink1.png",
+}
+
+const SINK_FILE_PREFIXES: Dictionary = {
+	1: "green",
+	2: "blue",
+	3: "cyan",
+	4: "orange",
+	5: "redsink",
+}
+
+const SINK_COLOUR_FOLDERS: Dictionary = {
+	1: "green",
+	2: "blue",
+	3: "cyan",
+	4: "orange",
+	5: "red",
 }
 
 const PACKET_PATHS: Dictionary = {
-	1: "circle/circle_power.png",
-	2: "triangle/triangle_power.png",
-	3: "diamond/diamond_power.png",
-	4: "pentagon/pentagon_power.png",
-	5: "hexagon/hexagon_power.png",
+	1: "place/power/circlepower.png",
+	2: "place/power/trianglepower.png",
+	3: "place/power/diamondpower.png",
+	4: "place/power/pentagonpower.png",
+	5: "place/power/hexagonpower.png",
 }
 
-const UP_TRANSFORMER_PATH := "transformers/up_transformer.png"
-const DOWN_TRANSFORMER_PATH := "transformers/down_transformer.png"
+const UP_TRANSFORMER_PATH := "place/infra/placeuptrans.png"
+const DOWN_TRANSFORMER_PATH := "place/infra/placedowntrans.png"
 
 const DEFAULT_CELL_PIXELS: float = 64.0
 const BUILDING_TARGET_PIXELS: float = 56.0
@@ -38,12 +54,30 @@ static func generator_texture(tier: int) -> Texture2D:
 	return _load_tier_texture(GENERATOR_PATHS, tier)
 
 
-static func sink_texture(tier: int) -> Texture2D:
-	return _load_tier_texture(SINK_PATHS, tier)
+static func sink_texture(energy_tier: int, visual_tier: int = 1) -> Texture2D:
+	var clamped_visual: int = maxi(1, mini(3, visual_tier))
+	var folder: String = SINK_COLOUR_FOLDERS.get(energy_tier, "")
+	var prefix: String = SINK_FILE_PREFIXES.get(energy_tier, "")
+	if folder.is_empty() or prefix.is_empty():
+		return _load_tier_texture(SINK_PATHS, energy_tier)
+	var relative: String = "place/sinks/%s/%s%d.png" % [folder, prefix, clamped_visual]
+	return _load_asset_texture(relative)
 
 
 static func packet_texture(tier: int) -> Texture2D:
 	return _load_tier_texture(PACKET_PATHS, tier)
+
+
+static func get_light_colour(tier: int) -> Color:
+	return GlobalColours.tier_highlight(tier)
+
+
+static func get_dark_colour(tier: int) -> Color:
+	return GlobalColours.tier_outline(tier)
+
+
+static func get_packet_texture(tier: int) -> Texture2D:
+	return packet_texture(tier)
 
 
 static func transformer_texture(is_upward: bool) -> Texture2D:
@@ -74,10 +108,10 @@ static func apply_generator_sprite(sprite: Sprite2D, tier: int) -> void:
 	fit_sprite_to_cell(sprite, BUILDING_TARGET_PIXELS)
 
 
-static func apply_sink_sprite(sprite: Sprite2D, tier: int) -> void:
+static func apply_sink_sprite(sprite: Sprite2D, energy_tier: int, visual_tier: int = 1) -> void:
 	if sprite == null:
 		return
-	sprite.texture = sink_texture(tier)
+	sprite.texture = sink_texture(energy_tier, visual_tier)
 	fit_sprite_to_cell(sprite, BUILDING_TARGET_PIXELS)
 
 

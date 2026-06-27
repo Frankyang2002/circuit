@@ -30,7 +30,6 @@ func _run_mvp_config_tests() -> void:
 	_runner.run_case("mvp_defaults_match_spec", func() -> void:
 		var config = RunDefaults.mvp_config()
 		_runner.assert_eq(config.starting_standard_wire, 20, "RC1 standard wire")
-		_runner.assert_eq(config.starting_fast_wire, 0, "RC2 fast wire")
 		_runner.assert_eq(config.failure_limit, 5, "RC3 failure limit")
 		_runner.assert_eq(config.starting_sinks.size(), 2, "RC4 two starting sinks")
 		_runner.assert_eq(config.phases.size(), 4, "RC5 four phases")

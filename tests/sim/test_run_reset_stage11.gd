@@ -161,10 +161,10 @@ func _run_integration_reset_tests() -> void:
 		var before_f: int = sim.run_director.failure_count
 		sim.run_director._on_delivery_completed(1, 1)
 		sim.run_director._on_delivery_completed(1, 1)
-		sim.run_director._on_sink_failed(1, 1)
-		sim.run_director._on_sink_failed(1, 1)
+		sim.sinks.register_sink(1, 1, 0.05)
+		sim.sinks.advance(sim.sinks.timing.failure_countdown + 1.0)
 		_runner.assert_eq(sim.run_director.summary.demands_delivered, before_d + 1, "RR11 delivery once")
-		_runner.assert_eq(sim.run_director.failure_count, before_f + 1, "RR12 failure once")
+		_runner.assert_eq(sim.run_director.failure_count, before_f + 1, "RR12 failure once per dead sink")
 		_teardown_sim(sim)
 	)
 
@@ -188,15 +188,8 @@ func _spawn_sim(autostart: bool):
 	if tree == null or tree.root == null:
 		return null
 	var grid = _grid_manager()
-	var gs = _game_state()
 	if grid != null:
 		grid.clear_infrastructure(null)
-	if gs != null:
-		gs.sources.clear()
-		gs.sinks.clear()
-		gs.transformers.clear()
-		gs.powers.clear()
-		gs.id_map.clear()
 	var sim = LevelSimulation.new()
 	sim.autostart_run = autostart
 	sim.process_mode = Node.PROCESS_MODE_DISABLED
@@ -217,16 +210,34 @@ func _teardown_sim(sim) -> void:
 
 
 func _assert_starter_invariants(sim, prefix: String) -> void:
-	var gs = _game_state()
-	_runner.assert_not_null(gs, "%s game state" % prefix)
-	_runner.assert_eq(gs.sources.size(), 1, "%s one generator" % prefix)
-	_runner.assert_eq(gs.sinks.size(), 2, "%s two sinks" % prefix)
-	var source = gs.sources[0]
+	_runner.assert_eq(_count_graph_nodes(sim, GraphNodeKind.Kind.GENERATOR), 1, "%s one generator" % prefix)
+	_runner.assert_eq(_count_graph_nodes(sim, GraphNodeKind.Kind.SINK), 2, "%s two sinks" % prefix)
+	var source = _find_generator_on_grid()
+	_runner.assert_not_null(source, "%s starter generator visual" % prefix)
 	_runner.assert_true(source.is_universal, "%s universal" % prefix)
 	_runner.assert_eq(source.production_slot_count, 1, "%s one slot" % prefix)
 	_runner.assert_eq(sim.upgrade_service.inventory.standard_wire_length, 20, "%s wire" % prefix)
-	_runner.assert_eq(sim.upgrade_service.inventory.fast_wire_length, 0, "%s fast wire" % prefix)
 	_runner.assert_eq(sim.run_director.failure_count, 0, "%s failures" % prefix)
 	_runner.assert_eq(sim.run_director.phase_index, 0, "%s phase" % prefix)
 	_runner.assert_eq(sim.progression_system.total_progress, 0, "%s progress" % prefix)
 	_runner.assert_true(sim.progression_system.peek_current_reward_entry() == null, "%s no reward" % prefix)
+
+
+func _count_graph_nodes(sim, kind: int) -> int:
+	var count := 0
+	for node_id in sim.graph.get_all_node_ids():
+		var node = sim.graph.get_node(node_id)
+		if node != null and node.get_kind() == kind:
+			count += 1
+	return count
+
+
+func _find_generator_on_grid() -> PowerSource:
+	var grid = _grid_manager()
+	if grid == null:
+		return null
+	for cell in grid.grid.keys():
+		var entity = grid.get_infrastructure(cell)
+		if entity is PowerSource:
+			return entity
+	return null

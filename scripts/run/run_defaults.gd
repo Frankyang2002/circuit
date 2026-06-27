@@ -2,10 +2,12 @@ extends RefCounted
 class_name RunDefaults
 
 const RunConfig = preload("run_config.gd")
+const SinkTierConfig = preload("../sim/sink/sink_tier_config.gd")
 const StartingSinkConfig = preload("starting_sink_config.gd")
 const SpawnPhaseConfig = preload("spawn_phase_config.gd")
 
 const MVP_CONFIG_PATH := "res://resources/run/mvp_run_config.tres"
+const SINK_TIER_CONFIG_PATH := "res://resources/run/sink_tier_config.tres"
 
 
 static func mvp_config() -> RunConfig:
@@ -21,7 +23,6 @@ static func _build_fallback_mvp_config() -> RunConfig:
 	config.config_id = "mvp"
 	config.failure_limit = 5
 	config.starting_standard_wire = 20
-	config.starting_fast_wire = 0
 	config.run_seed = 1337
 	config.failed_sink_cleanup_delay = 2.0
 	config.min_building_distance = 2
@@ -54,7 +55,16 @@ static func _build_fallback_mvp_config() -> RunConfig:
 		_build_phase_3(),
 		_build_phase_4(),
 	]
+	config.sink_tier_config = _load_sink_tier_config()
 	return config
+
+
+static func _load_sink_tier_config() -> SinkTierConfig:
+	if ResourceLoader.exists(SINK_TIER_CONFIG_PATH):
+		var loaded = load(SINK_TIER_CONFIG_PATH)
+		if loaded is SinkTierConfig:
+			return (loaded as SinkTierConfig).duplicate_config()
+	return SinkTierConfig.default_config()
 
 
 static func _build_phase_1() -> SpawnPhaseConfig:

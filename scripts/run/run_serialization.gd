@@ -9,6 +9,8 @@ const RunStateScript = preload("run_state.gd")
 static func to_dictionary(director) -> Dictionary:
 	if director == null:
 		return {}
+	if director.has_method("_sync_failure_count"):
+		director._sync_failure_count()
 	var data: Dictionary = {
 		"save_version": SAVE_VERSION,
 		"entity_snapshot_included": false,
@@ -58,6 +60,8 @@ static func load_into(director, data: Dictionary) -> Dictionary:
 	director.next_spawn_in = float(data.get("next_spawn_in", 0.0))
 	director.failure_count = int(data.get("failure_count", 0))
 	director.counted_failure_keys = data.get("counted_failure_keys", {}).duplicate()
+	if director.has_method("_sync_failure_count"):
+		director._sync_failure_count()
 	director.spawn_paused = bool(data.get("spawn_paused", false))
 	director.pending_run_end = int(data.get("pending_run_end", -1))
 	var summary_data: Dictionary = data.get("run_summary", {})

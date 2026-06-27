@@ -3,7 +3,6 @@ class_name GridGraphEdge
 
 enum WireType {
 	STANDARD,
-	FAST,
 }
 
 var _id: int = -1

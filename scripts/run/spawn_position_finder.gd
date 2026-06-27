@@ -49,18 +49,46 @@ func find_spawn_cell(
 	extra_blocked: Dictionary = {},
 	max_attempts: int = 64,
 ) -> Vector3i:
+	return find_spawn_cell_for_tier(0, rng, occupied_cells, extra_blocked, max_attempts)
+
+
+func find_spawn_cell_for_tier(
+	required_tier: int,
+	rng: RandomNumberGenerator,
+	occupied_cells: Dictionary,
+	extra_blocked: Dictionary = {},
+	max_attempts: int = 64,
+) -> Vector3i:
 	var candidates: Array[Vector3i] = []
 	for x in range(-_grid_half_width, _grid_half_width + 1):
 		for y in range(-_grid_half_height, _grid_half_height + 1):
 			var cell := Vector3i(x, y, _base_layer())
-			if is_valid_spawn_cell(cell, occupied_cells, extra_blocked):
-				candidates.append(cell)
+			if not is_valid_spawn_cell(cell, occupied_cells, extra_blocked):
+				continue
+			if not _cell_allows_sink_tier(cell, required_tier):
+				continue
+			candidates.append(cell)
 	if candidates.is_empty():
 		return Vector3i(999999, 999999, 999999)
 	if candidates.size() == 1:
 		return candidates[0]
 	var index: int = rng.randi_range(0, candidates.size() - 1)
 	return candidates[index]
+
+
+func _cell_allows_sink_tier(cell: Vector3i, required_tier: int) -> bool:
+	var zone_tier: int = _get_zone_tier(cell)
+	if zone_tier <= 0:
+		return true
+	if required_tier <= 0:
+		return true
+	return zone_tier == required_tier
+
+
+func _get_zone_tier(cell: Vector3i) -> int:
+	if _sim == null or _sim.upgrade_service == null:
+		return 0
+	return _sim.upgrade_service.state.get_zone_tier(cell)
 
 
 func occupied_cells_from_grid() -> Dictionary:
@@ -83,12 +111,16 @@ func _is_central_grid_cell(cell: Vector3i) -> bool:
 
 func _cell_in_bounds(cell: Vector3i) -> bool:
 	var base_layer: int = _base_layer()
+	if cell.z != base_layer:
+		return false
+	var grid = _grid_manager()
+	if grid != null and grid.has_method("is_base_cell_in_bounds"):
+		return grid.is_base_cell_in_bounds(cell)
 	return (
 		cell.x >= -_grid_half_width
 		and cell.x <= _grid_half_width
 		and cell.y >= -_grid_half_height
 		and cell.y <= _grid_half_height
-		and cell.z == base_layer
 	)
 
 

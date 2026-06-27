@@ -13,11 +13,14 @@ const InventoryCatalog = preload("res://scripts/ui/inventory/inventory_catalog.g
 var _sim = null
 var _slot_nodes: Dictionary = {}
 var _selected_slot_id: String = ""
-var _active_building_slot_id: String = ""
+var _drag_slot_id: String = ""
+var _drag_origin_slot: InventorySlot = null
+var _highlighted_entity: Entity = null
 
 
 func _ready() -> void:
 	layer = 16
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	if tooltip_panel != null:
 		tooltip_panel.visible = false
 	if drag_preview != null:
@@ -51,6 +54,7 @@ func _refresh_slots() -> void:
 		slot.configure(slot_data)
 		slot.slot_pressed.connect(_on_slot_pressed)
 		slot.slot_drag_started.connect(_on_slot_drag_started)
+		slot.slot_drag_moved.connect(_on_slot_drag_moved)
 		slot.slot_drag_ended.connect(_on_slot_drag_ended)
 		slot.mouse_entered.connect(_on_slot_mouse_entered.bind(slot))
 		slot.mouse_exited.connect(_on_slot_mouse_exited)
@@ -66,28 +70,69 @@ func _on_slot_pressed(slot_id: String) -> void:
 	_update_selection_highlight()
 
 
-func _on_slot_drag_started(slot_id: String) -> void:
-	_active_building_slot_id = slot_id
+func _on_slot_drag_started(slot_id: String, slot: InventorySlot) -> void:
+	_drag_slot_id = slot_id
+	_drag_origin_slot = slot
+	GameState.set_token_drag_active(true, slot_id)
 	if drag_preview == null:
 		return
 	drag_preview.texture = InventoryCatalog.icon_for_slot(slot_id)
 	drag_preview.visible = true
 
 
+func _on_slot_drag_moved(slot_id: String, global_pos: Vector2) -> void:
+	_update_drag_highlight(slot_id, global_pos)
+
+
 func _on_slot_drag_ended(slot_id: String, global_pos: Vector2) -> void:
-	_active_building_slot_id = ""
+	_clear_drag_highlight()
+	GameState.set_token_drag_active(false)
 	if drag_preview != null:
 		drag_preview.visible = false
-	if _sim == null or _sim.upgrade_service == null or not _sim.upgrade_service.is_building_slot(slot_id):
+	_drag_slot_id = ""
+	_drag_origin_slot = null
+	if _sim == null or _sim.upgrade_service == null:
+		return
+	if not _sim.upgrade_service.is_draggable_slot(slot_id):
 		return
 	var cell: Vector3i = _world_to_grid(global_pos)
-	if _sim.building_placement != null:
-		_sim.building_placement.commit_place(cell, slot_id)
+	var result: Dictionary = _sim.upgrade_service.try_apply_inventory_to_cell(slot_id, cell)
+	if result.get("ok", false):
+		_selected_slot_id = ""
+		_update_selection_highlight()
+		return
+	if _drag_origin_slot != null and is_instance_valid(_drag_origin_slot):
+		_drag_origin_slot.restore_after_cancelled_drag()
 
 
 func _process(_delta: float) -> void:
 	if drag_preview != null and drag_preview.visible:
 		drag_preview.global_position = get_viewport().get_mouse_position() - Vector2(20, 20)
+	if not _drag_slot_id.is_empty():
+		_update_drag_highlight(_drag_slot_id, get_viewport().get_mouse_position())
+
+
+func _update_drag_highlight(slot_id: String, global_pos: Vector2) -> void:
+	if _sim == null or _sim.upgrade_service == null:
+		return
+	var cell: Vector3i = _world_to_grid(global_pos)
+	var can_apply: bool = _sim.upgrade_service.can_apply_inventory_to_cell(slot_id, cell)
+	var entity: Entity = _get_entity_at_cell(cell)
+	if can_apply and entity != null and entity != _highlighted_entity:
+		_clear_drag_highlight()
+		_highlighted_entity = entity
+		if _highlighted_entity.has_method("loop_indication"):
+			_highlighted_entity.loop_indication()
+		else:
+			_highlighted_entity.modulate = Color(1.2, 1.25, 1.0, 1.0)
+	elif not can_apply:
+		_clear_drag_highlight()
+
+
+func _clear_drag_highlight() -> void:
+	if _highlighted_entity != null and is_instance_valid(_highlighted_entity):
+		_highlighted_entity.modulate = Color.WHITE
+	_highlighted_entity = null
 
 
 func _on_slot_mouse_entered(slot: InventorySlot) -> void:
@@ -120,3 +165,10 @@ func _world_to_grid(global_pos: Vector2) -> Vector3i:
 	var canvas_transform: Transform2D = get_viewport().get_canvas_transform()
 	var world_pos: Vector2 = canvas_transform.affine_inverse() * global_pos
 	return grid.world_to_grid(world_pos, GameState.BASE)
+
+
+func _get_entity_at_cell(cell: Vector3i) -> Entity:
+	var grid = get_node_or_null("/root/GridManager")
+	if grid == null:
+		return null
+	return grid.get_infrastructure(cell)

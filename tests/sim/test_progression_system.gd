@@ -127,7 +127,7 @@ func _run_system_tests() -> void:
 		for milestone in c2_snap.get("milestones", []):
 			if milestone.get("milestone_id", "") == "minor_1":
 				c2_first_threshold = int(milestone.get("absolute_threshold", 0))
-		_runner.assert_eq(c2_first_threshold, 118, "PS15 cycle2 threshold relative")
+		_runner.assert_eq(c2_first_threshold, 115, "PS15 cycle2 threshold relative")
 
 		var copy = cycle_system.get_snapshot()
 		copy["total_progress"] = 9999

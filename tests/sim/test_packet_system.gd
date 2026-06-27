@@ -458,9 +458,6 @@ func _run_misc_tests() -> void:
 		_tick(visual_sim, FIXED_STEP)
 		_runner.assert_not_null(visual_sim.packet_system.get_packet_for_request(req), "P46 visual loss ok")
 
-		var tests_dir := ProjectSettings.globalize_path("res://")
 		var power_path := ProjectSettings.globalize_path("res://scenes/Entities/power/power.gd")
-		var power_text := FileAccess.get_file_as_string(power_path)
-		_runner.assert_true(power_text.contains("func assign_path"), "P48 legacy exists")
-		_runner.assert_false(power_text.contains("PacketSystem"), "P48 unused by packet system")
+		_runner.assert_false(FileAccess.file_exists(power_path), "P48 legacy power entity removed")
 	)

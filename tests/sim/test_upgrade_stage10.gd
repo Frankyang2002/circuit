@@ -89,14 +89,13 @@ func _load_scripts() -> void:
 	SinkSystem = load(sim_dir.path_join("sink/sink_system.gd"))
 
 
-func _placement_harness(wire_length: int = 10, fast_length: int = 0):
+func _placement_harness(wire_length: int = 10):
 	var ctx = _upgrade_service_harness()
 	var sim = ctx.sim
 	sim.placement = PlacementController.new(sim)
 	sim.placement.test_spatial_grid = {}
 	sim.placement.placement_debug_free_wires = false
 	sim.upgrade_service.inventory.standard_wire_length = wire_length
-	sim.upgrade_service.inventory.fast_wire_length = fast_length
 	sim.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
 	sim.graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(4, 0, 0))
 	return sim
@@ -109,7 +108,7 @@ func _upgrade_service_harness():
 		"generators": GeneratorRegistry.new(),
 		"sinks": SinkSystem.new(),
 		"transformers": null,
-		"placement": {"placement_debug_free_wires": false, "draft_wire_type": 0},
+		"placement": {"placement_debug_free_wires": false},
 	}
 	var service = UpgradeService.new()
 	service.configure(sim)
@@ -118,7 +117,7 @@ func _upgrade_service_harness():
 
 func _run_wire_inventory_tests() -> void:
 	_runner.run_case("wire_inventory", func() -> void:
-		var sim = _placement_harness(6, 4)
+		var sim = _placement_harness(6)
 		var path = _path([Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0), Vector3i(3, 0, 0)])
 		_runner.assert_eq(PathInterpolator.edge_length_cells(path), 3, "S10-1 wire cost equals path length")
 
@@ -134,14 +133,6 @@ func _run_wire_inventory_tests() -> void:
 		sim.placement.extend_draft(draft_b, Vector3i(1, 0, 0))
 		draft_b.is_active = false
 		_runner.assert_eq(sim.upgrade_service.inventory.standard_wire_length, 6, "S10-3 cancel consumes nothing")
-
-		sim.placement.draft_wire_type = 1
-		sim.placement.test_fast_wire_inventory = -1
-		var inv_before = sim.upgrade_service.inventory.fast_wire_length
-		var split_sim = _placement_harness(20, 4)
-		split_sim.placement.draft_wire_type = 1
-		# Split paid wire path tested in wire split section
-		_runner.assert_eq(split_sim.upgrade_service.inventory.fast_wire_length, 4, "S10 fast inventory tracked")
 	)
 
 
@@ -158,7 +149,7 @@ func _run_wire_split_tests() -> void:
 				Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0),
 				Vector3i(3, 0, 0), Vector3i(4, 0, 0), Vector3i(5, 0, 0), Vector3i(6, 0, 0),
 			]),
-			GridGraphEdge.WireType.FAST,
+			GridGraphEdge.WireType.STANDARD,
 		)
 		var branch_path = _path([Vector3i(3, 0, 0), Vector3i(3, 1, 0), Vector3i(3, 2, 0)])
 		var commit = graph.split_and_add_edge(
@@ -175,8 +166,8 @@ func _run_wire_split_tests() -> void:
 		var branch_id: int = commit.edge_ids[2]
 		var continuation = graph.get_edge(continuation_id)
 		var branch = graph.get_edge(branch_id)
-		_runner.assert_eq(upstream.get_wire_type(), GridGraphEdge.WireType.FAST, "S10-5 upstream fast")
-		_runner.assert_eq(continuation.get_wire_type(), GridGraphEdge.WireType.FAST, "S10-5 continuation fast")
+		_runner.assert_eq(upstream.get_wire_type(), GridGraphEdge.WireType.STANDARD, "S10-5 upstream standard")
+		_runner.assert_eq(continuation.get_wire_type(), GridGraphEdge.WireType.STANDARD, "S10-5 continuation standard")
 		_runner.assert_eq(branch.get_wire_type(), GridGraphEdge.WireType.STANDARD, "S10-6 branch standard")
 
 		var graph_b = GridGraph.new()
@@ -195,11 +186,11 @@ func _run_wire_split_tests() -> void:
 			GridGraph.SplitDirection.BRANCH_OUT,
 			bs.node_id,
 			_path([Vector3i(2, 0, 0), Vector3i(2, 1, 0), Vector3i(2, 2, 0)]),
-			GridGraphEdge.WireType.FAST,
+			GridGraphEdge.WireType.STANDARD,
 		)
 		_runner.assert_true(commit_b.ok, "S10-7 split standard trunk")
-		var fast_branch = graph_b.get_edge(commit_b.edge_ids[2])
-		_runner.assert_eq(fast_branch.get_wire_type(), GridGraphEdge.WireType.FAST, "S10-7 branch fast")
+		var branch_edge = graph_b.get_edge(commit_b.edge_ids[2])
+		_runner.assert_eq(branch_edge.get_wire_type(), GridGraphEdge.WireType.STANDARD, "S10-7 branch standard")
 
 		var save_types: Dictionary = {}
 		for edge_id in graph_b.get_all_edge_ids():
@@ -226,6 +217,11 @@ func _run_modifier_tests() -> void:
 		var dedicated_duration = modifiers.get_production_duration(1, 1, false)
 		var universal_duration = modifiers.get_production_duration(1, 2, true)
 		_runner.assert_true(universal_duration > dedicated_duration, "S10-8 universal penalty slower")
+
+		state.increment_tier_packet_speed_level(1)
+		modifiers.configure(state, balance, null)
+		var tier_speed_duration = modifiers.get_production_duration(1, 1, false)
+		_runner.assert_true(tier_speed_duration < dedicated_duration, "S10-28 tier packet speed speeds production")
 	)
 
 

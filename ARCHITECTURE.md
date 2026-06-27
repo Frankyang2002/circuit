@@ -17,9 +17,9 @@
 ```
 Main (Node2D)
   └── LevelSimulation (Node)
-        ├── graph: GridGraph
-        ├── binding: GridGraphBinding
-        └── placement: PlacementController
+		├── graph: GridGraph
+		├── binding: GridGraphBinding
+		└── placement: PlacementController
 ```
 
 - Not an autoload.
@@ -36,11 +36,11 @@ Maps `graph_node_id` / `graph_edge_id` → weak scene refs only. Spatial queries
 enum SplitDirection { BRANCH_OUT, MERGE_IN }
 
 func validate_split_and_add_edge(
-    existing_edge_id: int,
-    split_cell: Vector3i,
-    direction: SplitDirection,
-    external_node_id: int,
-    new_edge_path: Array[Vector3i],
+	existing_edge_id: int,
+	split_cell: Vector3i,
+	direction: SplitDirection,
+	external_node_id: int,
+	new_edge_path: Array[Vector3i],
 ) -> GraphOpResult
 
 func split_and_add_edge(...) -> GraphOpResult  # same parameters

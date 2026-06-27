@@ -12,6 +12,8 @@ var state: DemandRequestState.State = DemandRequestState.State.UNASSIGNED
 var assigned_route_id: int = -1
 var assigned_generator_node_id: int = -1
 var assigned_packet_id: int = -1
+var delivered_energy_tier: int = -1
+var slot_index: int = 0
 
 
 func get_failure_remaining(now: float) -> float:

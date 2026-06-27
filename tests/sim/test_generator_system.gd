@@ -138,7 +138,7 @@ func _run_core_tests() -> void:
 		for tier in EnergyTier.all_tiers():
 			_runner.assert_eq(
 				ProductionTimingConfig.duration_for_tier(tier),
-				[2.0, 3.0, 4.0, 5.0, 6.0][tier - 1],
+				[2.0, 4.0, 6.0, 8.0, 10.0][tier - 1],
 				"G8 tier %d duration" % tier,
 			)
 

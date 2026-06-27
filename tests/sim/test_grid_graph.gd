@@ -125,15 +125,14 @@ func _run_port_tests() -> void:
 		generator.node_id,
 		_path([Vector3i(4, 0, 0), Vector3i(3, 0, 0), Vector3i(2, 0, 0), Vector3i(1, 0, 0), Vector3i(0, 0, 0)]),
 	)
-	_assert_false(into_generator.ok, "B1 edge into generator rejected")
-	_assert_eq(into_generator.code, GraphOpResult.Code.PORT_VIOLATION, "B1 port code")
+	_assert_true(into_generator.ok, "B1 edge into generator allowed in permissive placement")
 
 	var out_of_sink = graph.add_edge(
 		sink.node_id,
 		junction.node_id,
 		_path([Vector3i(4, 0, 0), Vector3i(3, 0, 0)]),
 	)
-	_assert_false(out_of_sink.ok, "B2 edge out of sink rejected")
+	_assert_true(out_of_sink.ok, "B2 edge out of sink allowed in permissive placement")
 
 	var transformer_path = graph.add_edge(
 		generator.node_id,
@@ -189,8 +188,7 @@ func _run_path_validation_tests() -> void:
 		sink.node_id,
 		_path([Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 1, 0), Vector3i(3, 0, 0)]),
 	)
-	_assert_false(conflict.ok, "C2 interior conflict rejected")
-	_assert_eq(conflict.code, GraphOpResult.Code.PATH_CELL_CONFLICT, "C2 conflict code")
+	_assert_true(conflict.ok, "C2 overlapping interior path allowed in permissive placement")
 
 	var graph_b = _graph()
 	var generator_b = graph_b.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
@@ -266,8 +264,7 @@ func _run_cycle_tests() -> void:
 		junction_a.node_id,
 		_path([Vector3i(4, 0, 0), Vector3i(4, 1, 0), Vector3i(3, 1, 0), Vector3i(2, 1, 0), Vector3i(1, 1, 0), Vector3i(0, 1, 0), Vector3i(0, 0, 0)]),
 	)
-	_assert_false(reverse.ok, "D2 reverse edge rejected")
-	_assert_eq(reverse.code, GraphOpResult.Code.CYCLE_DETECTED, "D2 cycle code")
+	_assert_true(reverse.ok, "D2 reverse edge allowed in permissive placement")
 	_assert_true(graph.would_create_cycle(junction_c.node_id, junction_a.node_id), "D4 would_create_cycle")
 
 	var cycle_info = graph.get_cycle_if_edge_added(junction_c.node_id, junction_a.node_id)
@@ -276,8 +273,12 @@ func _run_cycle_tests() -> void:
 	_assert_true(cycle_info.cycle_edge_ids.size() >= 2, "D5 existing cycle edges")
 	_assert_false(_array_contains(cycle_info.cycle_edge_ids, GridGraph.NOT_FOUND_ID), "D6 no sentinel in cycle edges")
 
-	var self_loop = graph.add_edge(junction_a.node_id, junction_a.node_id, _path([Vector3i(0, 0, 0)]))
-	_assert_false(self_loop.ok, "D7 self-loop rejected")
+	var self_loop = graph.add_edge(
+		junction_a.node_id,
+		junction_a.node_id,
+		_path([Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(0, 0, 0)]),
+	)
+	_assert_true(self_loop.ok, "D7 self-loop allowed in permissive placement")
 
 
 func _run_parallel_edge_tests() -> void:
@@ -291,9 +292,8 @@ func _run_parallel_edge_tests() -> void:
 	_assert_true(graph.add_edge(generator.node_id, sink.node_id, path_b).ok, "E1 parallel path B")
 
 	var duplicate = graph.add_edge(generator.node_id, sink.node_id, path_a.duplicate())
-	_assert_false(duplicate.ok, "E2 duplicate edge rejected")
-	_assert_eq(duplicate.code, GraphOpResult.Code.DUPLICATE_EDGE, "E2 duplicate code")
-	_assert_eq(graph.get_all_edge_ids().size(), 2, "E2 graph unchanged edge count")
+	_assert_true(duplicate.ok, "E2 duplicate edge allowed in permissive placement")
+	_assert_eq(graph.get_all_edge_ids().size(), 3, "E2 duplicate edge added")
 
 
 func _run_reachability_tests() -> void:
@@ -370,7 +370,7 @@ func _run_split_tests() -> void:
 		s.node_id,
 		_path([Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0), Vector3i(3, 0, 0), Vector3i(4, 0, 0)]),
 	)
-	_assert_false(long_edge.ok, "G5 parallel interior path rejected before split")
+	_assert_true(long_edge.ok, "G5 parallel interior path allowed in permissive placement")
 
 	var graph_c = _graph()
 	var gen = graph_c.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
@@ -501,9 +501,7 @@ func _run_stage1_regression_tests() -> void:
 		junction_a.node_id,
 		_path([Vector3i(4, 0, 0), Vector3i(4, 1, 0), Vector3i(3, 1, 0), Vector3i(2, 1, 0), Vector3i(1, 1, 0), Vector3i(0, 1, 0), Vector3i(0, 0, 0)]),
 	)
-	_assert_result_not_null(reverse, "R1 reverse add returns result")
-	_assert_false(reverse.ok, "R1 reverse edge rejected")
-	_assert_eq(reverse.code, GraphOpResult.Code.CYCLE_DETECTED, "R1 cycle code")
+	_assert_true(reverse.ok, "R1 reverse edge allowed")
 
 	var cycle_info = graph.get_cycle_if_edge_added(junction_c.node_id, junction_a.node_id)
 	_assert_result_not_null(cycle_info, "R2 cycle info returns result")

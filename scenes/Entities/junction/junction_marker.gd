@@ -18,11 +18,11 @@ func _ready() -> void:
 	ring = Line2D.new()
 	var circle_points: Array[Vector2] = WirePathGeometry.make_joint_points(radius, points)
 	polygon.polygon = circle_points
-	polygon.color = Color("#00B7C2")
+	polygon.color = GlobalColours.WIRE_CORE
 	VisualLayers.apply_wire_child(polygon, VisualLayers.WIRE_JOINT_FILL)
 	add_child(polygon)
 	ring.width = WirePathGeometry.JOINT_STROKE_WIDTH
-	ring.default_color = Color("#003C42")
+	ring.default_color = GlobalColours.WIRE_SHEATH
 	ring.closed = true
 	VisualLayers.apply_wire_child(ring, VisualLayers.WIRE_JOINT_RING)
 	for p in circle_points:
@@ -36,7 +36,7 @@ func loop_indication() -> void:
 			continue
 		var tween := get_tree().create_tween()
 		var original_color = node.color if node is Polygon2D else node.default_color
-		var flash_color := Color("#FFD45A") if node is Polygon2D else Color("#7A5A00")
+		var flash_color := GlobalColours.WIRE_FAST_CORE if node is Polygon2D else GlobalColours.WIRE_SHEATH
 		tween.tween_property(node, "color" if node is Polygon2D else "default_color", flash_color, 0.1)
 		tween.tween_property(
 			node,

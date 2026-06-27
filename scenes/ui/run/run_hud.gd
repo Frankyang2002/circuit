@@ -2,11 +2,14 @@ extends CanvasLayer
 class_name RunHud
 
 const RunState = preload("res://scripts/run/run_state.gd")
+const LifeDisplayScene = preload("res://scenes/ui/run/life_display.tscn")
 
 @onready var phase_label: Label = $Panel/VBox/PhaseLabel
-@onready var failure_label: Label = $Panel/VBox/FailureLabel
+@onready var life_display: LifeDisplay = $Panel/VBox/LifeDisplay
 @onready var inventory_label: Label = $Panel/VBox/InventoryLabel
-@onready var pause_button: Button = $Panel/VBox/PauseButton
+@onready var pause_speed_button: Button = $Panel/VBox/SpeedControls/PauseSpeedButton
+@onready var normal_speed_button: Button = $Panel/VBox/SpeedControls/NormalSpeedButton
+@onready var fast_speed_button: Button = $Panel/VBox/SpeedControls/FastSpeedButton
 @onready var restart_button: Button = $Panel/VBox/RestartButton
 @onready var win_panel: PanelContainer = $WinPanel
 @onready var loss_panel: PanelContainer = $LossPanel
@@ -19,14 +22,22 @@ var _director = null
 
 func _ready() -> void:
 	layer = 11
-	if pause_button != null:
-		pause_button.pressed.connect(_on_pause_pressed)
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	if pause_speed_button != null:
+		pause_speed_button.pressed.connect(_on_pause_speed_pressed)
+	if normal_speed_button != null:
+		normal_speed_button.pressed.connect(_on_normal_speed_pressed)
+	if fast_speed_button != null:
+		fast_speed_button.pressed.connect(_on_fast_speed_pressed)
 	if restart_button != null:
 		restart_button.pressed.connect(_on_restart_pressed)
 	if win_panel != null:
 		win_panel.hide()
 	if loss_panel != null:
 		loss_panel.hide()
+	var game_state = get_node_or_null("/root/GameState")
+	if game_state != null and not game_state.game_speed_changed.is_connected(_refresh_speed_buttons):
+		game_state.game_speed_changed.connect(_refresh_speed_buttons)
 
 
 func bind_simulation(level_simulation) -> void:
@@ -49,6 +60,7 @@ func bind_simulation(level_simulation) -> void:
 	if _sim.upgrade_service != null and not _sim.upgrade_service.summary_changed.is_connected(_refresh):
 		_sim.upgrade_service.summary_changed.connect(_refresh)
 	_refresh()
+	_refresh_speed_buttons(GameState.game_speed)
 
 
 func _refresh(_summary: Dictionary = {}) -> void:
@@ -59,26 +71,45 @@ func _refresh(_summary: Dictionary = {}) -> void:
 			_director.phase_index + 1,
 			_director.config.phases.size(),
 		]
-	if failure_label != null:
-		failure_label.text = "Failures %d / %d" % [
-			_director.failure_count,
-			_director.config.failure_limit,
-		]
+	if life_display != null:
+		var max_life: int = _director.config.failure_limit
+		if life_display.maximum_hearts != max_life:
+			life_display.configure(max_life)
+		var remaining: int = maxi(0, max_life - _director.failure_count)
+		life_display.update_hearts(remaining)
 	if inventory_label != null and _sim != null and _sim.upgrade_service != null:
 		var inv: Dictionary = _sim.upgrade_service.get_upgrade_summary()
 		inventory_label.text = (
-			"Std wire: %d | Fast wire: %d | Speed: %d | Uni gen tokens: %d"
+			"Wire: %d | Speed: %d | Uni gen tokens: %d"
 			% [
 				int(inv.get("standard_wire_length", 0)),
-				int(inv.get("fast_wire_length", 0)),
 				int(inv.get("production_speed_tokens", 0)),
 				int(inv.get("universal_generator_tokens", 0)),
 			]
 		)
-	if pause_button != null:
-		pause_button.text = (
-			"Resume" if _director.run_state == RunState.State.PAUSED else "Pause"
-		)
+
+
+func _refresh_speed_buttons(speed: int = GameState.game_speed) -> void:
+	var paused_style := _button_style_for_active(speed == GameState.GameSpeed.PAUSED)
+	var normal_style := _button_style_for_active(speed == GameState.GameSpeed.NORMAL)
+	var fast_style := _button_style_for_active(speed == GameState.GameSpeed.FAST)
+	if pause_speed_button != null:
+		pause_speed_button.add_theme_stylebox_override("normal", paused_style)
+	if normal_speed_button != null:
+		normal_speed_button.add_theme_stylebox_override("normal", normal_style)
+	if fast_speed_button != null:
+		fast_speed_button.add_theme_stylebox_override("normal", fast_style)
+
+
+func _button_style_for_active(active: bool) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.35, 0.55, 0.85, 0.95) if active else Color(0.18, 0.18, 0.2, 0.9)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	return style
 
 
 func _on_phase_changed(_old: int, _new: int) -> void:
@@ -87,20 +118,24 @@ func _on_phase_changed(_old: int, _new: int) -> void:
 
 func _on_run_state_changed(_old: int, new_state: int) -> void:
 	_refresh()
-	if pause_button != null:
-		pause_button.disabled = new_state != RunState.State.RUNNING and new_state != RunState.State.PAUSED
 	if restart_button != null:
 		restart_button.disabled = _director.is_resetting() if _director.has_method("is_resetting") else false
+	if new_state == RunState.State.WON or new_state == RunState.State.LOST:
+		GameState.set_game_speed(GameState.GameSpeed.PAUSED)
 
 
-func _on_pause_pressed() -> void:
-	if _director == null:
-		return
-	if _director.run_state == RunState.State.RUNNING:
-		_director.player_pause()
-	elif _director.run_state == RunState.State.PAUSED:
-		_director.player_resume()
-	_refresh()
+func _on_pause_speed_pressed() -> void:
+	GameState.set_game_speed(GameState.GameSpeed.PAUSED)
+
+
+func _on_normal_speed_pressed() -> void:
+	if _director != null and _director.run_state == RunState.State.RUNNING:
+		GameState.set_game_speed(GameState.GameSpeed.NORMAL)
+
+
+func _on_fast_speed_pressed() -> void:
+	if _director != null and _director.run_state == RunState.State.RUNNING:
+		GameState.set_game_speed(GameState.GameSpeed.FAST)
 
 
 func _on_restart_pressed() -> void:

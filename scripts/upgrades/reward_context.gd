@@ -10,6 +10,7 @@ var transformer_output_tiers: Array[int] = []
 var has_step_up_token: bool = false
 var has_step_down_token: bool = false
 var maxed_upgrade_ids: Dictionary = {}
+var spawnable_tiers: Array[int] = [1]
 
 
 func duplicate_context() -> RefCounted:
@@ -23,4 +24,5 @@ func duplicate_context() -> RefCounted:
 	copy.has_step_up_token = has_step_up_token
 	copy.has_step_down_token = has_step_down_token
 	copy.maxed_upgrade_ids = maxed_upgrade_ids.duplicate()
+	copy.spawnable_tiers = spawnable_tiers.duplicate()
 	return copy

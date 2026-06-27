@@ -56,7 +56,7 @@ func _service_harness():
 		"graph": graph,
 		"generators": GeneratorRegistry.new(),
 		"sinks": null,
-		"placement": {"placement_debug_free_wires": false, "draft_wire_type": 0},
+		"placement": {"placement_debug_free_wires": false},
 	}
 	var service = UpgradeService.new()
 	service.configure(sim)
@@ -68,7 +68,6 @@ func _run_upgrade_configure_tests() -> void:
 		var ctx = _service_harness()
 		var service = ctx.service
 		_runner.assert_eq(service.inventory.standard_wire_length, 0, "SU1 configure leaves wire at zero")
-		_runner.assert_eq(service.inventory.fast_wire_length, 0, "SU2 configure leaves fast wire at zero")
 		_runner.assert_false(service._fresh_inventory_initialized, "SU3 configure does not mark fresh init")
 	)
 
@@ -92,7 +91,7 @@ func _run_fresh_inventory_tests() -> void:
 		var service = ctx.service
 		var loaded: bool = service.load_from_dictionary({
 			"save_version": 1,
-			"inventory": {"standard_wire_length": 5, "fast_wire_length": 0},
+			"inventory": {"standard_wire_length": 5},
 			"state": {},
 		})
 		_runner.assert_true(loaded, "SU8a load succeeds")

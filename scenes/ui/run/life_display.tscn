@@ -1,0 +1,17 @@
+[gd_scene load_steps=3 format=3 uid="uid://life_display_run"]
+
+[ext_resource type="Script" path="res://scenes/ui/run/life_display.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/icon/powerup/tokenicon.png" id="2"]
+
+[node name="LifeDisplay" type="Control"]
+custom_minimum_size = Vector2(140, 28)
+layout_mode = 3
+anchors_preset = 0
+script = ExtResource("1")
+full_heart_texture = ExtResource("2")
+
+[node name="HBoxContainer" type="HBoxContainer" parent="."]
+layout_mode = 0
+offset_right = 140.0
+offset_bottom = 28.0
+theme_override_constants/separation = 4

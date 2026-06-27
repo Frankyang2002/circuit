@@ -20,6 +20,7 @@ func build(sim, registry: UpgradeRegistry, state: UpgradeState, inventory) -> Re
 		ctx.relevant_tiers = [1]
 		return ctx
 	_build_demand(sim, ctx)
+	_build_spawnable_tiers(sim, ctx)
 	_build_owned_tiers(sim, ctx)
 	_build_transformer_tiers(sim, ctx)
 	if inventory != null:
@@ -56,6 +57,29 @@ func _sink_state_weight(state: int) -> float:
 			return _weight_config.powered_sink_weight
 
 
+func _build_spawnable_tiers(sim, ctx: RewardContext) -> void:
+	ctx.spawnable_tiers = _spawnable_tiers_for_sim(sim)
+
+
+func _spawnable_tiers_for_sim(sim) -> Array[int]:
+	if sim == null or sim.run_director == null or sim.run_director.config == null:
+		return [1]
+	var phase_index: int = sim.run_director.phase_index
+	var phases = sim.run_director.config.phases
+	if phase_index < 0 or phase_index >= phases.size():
+		return [1]
+	var weights: Dictionary = phases[phase_index].get_tier_weights()
+	var tiers: Array[int] = []
+	for tier_key in weights.keys():
+		var tier: int = int(tier_key)
+		if float(weights[tier_key]) > 0.0 and EnergyTier.is_valid(tier):
+			tiers.append(tier)
+	tiers.sort()
+	if tiers.is_empty():
+		return [1]
+	return tiers
+
+
 func _build_owned_tiers(sim, ctx: RewardContext) -> void:
 	if sim.generators == null:
 		return
@@ -89,19 +113,17 @@ func _build_transformer_tiers(sim, ctx: RewardContext) -> void:
 
 func _build_relevant_tiers(ctx: RewardContext, inventory) -> void:
 	var tiers: Dictionary = {}
+	for tier in ctx.spawnable_tiers:
+		tiers[int(tier)] = true
 	for tier in ctx.weighted_demand_by_tier.keys():
-		tiers[int(tier)] = true
-	for tier in ctx.owned_producible_tiers:
-		tiers[int(tier)] = true
-	for tier in ctx.transformer_input_tiers:
-		tiers[int(tier)] = true
-	for tier in ctx.transformer_output_tiers:
-		tiers[int(tier)] = true
+		var tier_int: int = int(tier)
+		if tier_int in ctx.spawnable_tiers:
+			tiers[tier_int] = true
 	if inventory != null and (inventory.generic_step_up_tokens > 0 or inventory.generic_step_down_tokens > 0):
-		for tier in EnergyTier.all_tiers():
+		for tier in ctx.spawnable_tiers:
 			tiers[int(tier)] = true
 	if tiers.is_empty():
-		ctx.relevant_tiers = [1]
+		ctx.relevant_tiers = ctx.spawnable_tiers.duplicate()
 		return
 	var sorted: Array[int] = []
 	for tier_key in tiers.keys():

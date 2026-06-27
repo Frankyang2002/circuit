@@ -9,6 +9,7 @@ const DemandLog = preload("../demand/demand_log.gd")
 const SinkRuntimeState = preload("sink_runtime_state.gd")
 const SinkState = preload("sink_state.gd")
 const SinkTimingConfig = preload("sink_timing_config.gd")
+const SinkTierConfig = preload("sink_tier_config.gd")
 const SimRandom = preload("../sim_random.gd")
 
 ## New UNASSIGNED demand after powered timer expires (gameplay only).
@@ -25,10 +26,12 @@ signal sink_failed(sink_node_id: int, request_id: int)
 signal sink_entered_critical(sink_node_id: int, request_id: int, remaining: float)
 signal sink_runtime_changed(sink_node_id: int)
 signal sink_activated(sink_node_id: int)
+signal sink_visual_tier_upgraded(sink_node_id: int, old_tier: int, new_tier: int)
 
 const NOT_FOUND_ID: int = -1
 
 var timing := SinkTimingConfig.new()
+var tier_config: SinkTierConfig = SinkTierConfig.default_config()
 var random: SimRandom = SimRandom.new()
 var paused: bool = false
 var time_scale: float = 1.0
@@ -93,6 +96,9 @@ func register_sink(
 				timing.powered_duration,
 				timing.initial_duration_jitter_fraction,
 			)
+		runtime.demand_cycle_required_power = _required_power(runtime)
+		runtime.received_power = runtime.demand_cycle_required_power
+		runtime.powered_duration_total = runtime.powered_remaining
 	_sink_states[sink_node_id] = runtime
 	sink_runtime_changed.emit(sink_node_id)
 
@@ -108,7 +114,7 @@ func set_run_grace_active(active: bool) -> void:
 		if runtime.state == SinkState.State.FAILED:
 			continue
 		runtime.start_demanding_on_run_start = false
-		_create_request(runtime)
+		_begin_demand_cycle(runtime)
 
 
 func activate_sink_after_spawn(sink_node_id: int, initial_powered_duration: float = -1.0) -> void:
@@ -121,7 +127,7 @@ func activate_sink_after_spawn(sink_node_id: int, initial_powered_duration: floa
 		runtime.pending_powered_duration = initial_powered_duration
 	runtime.powered_remaining = 0.0
 	runtime.spawn_animation_complete = true
-	_create_request(runtime)
+	_begin_demand_cycle(runtime)
 	sink_activated.emit(sink_node_id)
 
 
@@ -129,8 +135,7 @@ func unregister_sink(sink_node_id: int) -> void:
 	if not _sink_states.has(sink_node_id):
 		return
 	var runtime: SinkRuntimeState = _sink_states[sink_node_id]
-	if runtime.active_request_id != NOT_FOUND_ID:
-		_cancel_request(runtime.active_request_id)
+	_cancel_all_pending(runtime)
 	_sink_states.erase(sink_node_id)
 	sink_runtime_changed.emit(sink_node_id)
 
@@ -152,6 +157,15 @@ func get_non_failed_sink_count() -> int:
 	return count
 
 
+func get_dead_sink_count() -> int:
+	var count: int = 0
+	for sink_node_id in _sink_states.keys():
+		var runtime: SinkRuntimeState = _sink_states[sink_node_id]
+		if runtime.state == SinkState.State.FAILED:
+			count += 1
+	return count
+
+
 func get_runtime_state(sink_node_id: int) -> SinkRuntimeState:
 	return _sink_states.get(sink_node_id)
 
@@ -168,11 +182,79 @@ func get_active_request_id(sink_node_id: int) -> int:
 	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
 	if runtime == null:
 		return NOT_FOUND_ID
-	return runtime.active_request_id
+	if runtime.pending_request_ids.is_empty():
+		return NOT_FOUND_ID
+	return runtime.pending_request_ids[0]
 
 
-func configure(level_simulation) -> void:
+func get_pending_request_ids(sink_node_id: int) -> Array[int]:
+	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
+	if runtime == null:
+		return []
+	return runtime.pending_request_ids.duplicate()
+
+
+func get_required_power(sink_node_id: int) -> int:
+	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
+	if runtime == null:
+		return 1
+	return _required_power(runtime)
+
+
+func get_received_power(sink_node_id: int) -> int:
+	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
+	if runtime == null:
+		return 0
+	return runtime.received_power
+
+
+func is_demand_slot_filled(sink_node_id: int, slot_index: int) -> bool:
+	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
+	if runtime == null:
+		return false
+	for request_id in runtime.pending_request_ids:
+		var request: DemandRequest = _requests.get(request_id)
+		if request != null and request.slot_index == slot_index:
+			return false
+	return slot_index < runtime.received_power
+
+
+func get_powered_progress_ratio(sink_node_id: int) -> float:
+	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
+	if runtime == null or runtime.powered_duration_total <= 0.0:
+		return 0.0
+	return clampf(runtime.powered_remaining / runtime.powered_duration_total, 0.0, 1.0)
+
+
+func get_failure_remaining_for_sink(sink_node_id: int) -> float:
+	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
+	if runtime == null:
+		return 0.0
+	return maxf(0.0, runtime.failure_deadline_sim_time - _sim_time)
+
+
+func get_failure_progress_ratio(sink_node_id: int) -> float:
+	if timing.failure_countdown <= 0.0:
+		return 0.0
+	var remaining: float = get_failure_remaining_for_sink(sink_node_id)
+	return clampf(1.0 - (remaining / timing.failure_countdown), 0.0, 1.0)
+
+
+func get_failure_remaining_ratio(sink_node_id: int) -> float:
+	if timing.failure_countdown <= 0.0:
+		return 1.0
+	var remaining: float = get_failure_remaining_for_sink(sink_node_id)
+	return clampf(remaining / timing.failure_countdown, 0.0, 1.0)
+
+
+func configure(level_simulation, tier_config_resource: SinkTierConfig = null) -> void:
 	_level_sim = level_simulation
+	if tier_config_resource != null:
+		tier_config = tier_config_resource
+
+
+func set_tier_config(tier_config_resource: SinkTierConfig) -> void:
+	tier_config = tier_config_resource if tier_config_resource != null else SinkTierConfig.default_config()
 
 
 func get_sim_time() -> float:
@@ -307,9 +389,9 @@ func deliver_request(request_id: int, packet_id: int) -> bool:
 	var runtime: SinkRuntimeState = _sink_states.get(request.sink_node_id)
 	if runtime == null:
 		return false
-	if runtime.active_request_id != request_id:
-		return false
 	if runtime.state == SinkState.State.FAILED:
+		return false
+	if request_id not in runtime.pending_request_ids:
 		return false
 	if request.state in [
 		DemandRequestState.State.DELIVERED,
@@ -319,18 +401,19 @@ func deliver_request(request_id: int, packet_id: int) -> bool:
 		return false
 	if runtime.state not in [SinkState.State.REQUESTING, SinkState.State.CRITICAL]:
 		return false
+	var delivered_tier: int = request.required_energy_tier
+	if _level_sim != null and _level_sim.packet_system != null:
+		var packet = _level_sim.packet_system.get_packet(packet_id)
+		if packet != null:
+			delivered_tier = packet.energy_tier
+	request.delivered_energy_tier = delivered_tier
 	request.state = DemandRequestState.State.DELIVERED
 	request.assigned_packet_id = NOT_FOUND_ID
 	request_became_terminal.emit(request_id, DemandRequestState.State.DELIVERED)
 	request_delivered.emit(request_id, request.sink_node_id)
 	delivery_completed.emit(request_id, request.sink_node_id)
 	DemandLog.demand_delivered(request_id, request.sink_node_id, timing.powered_duration)
-	runtime.active_request_id = NOT_FOUND_ID
-	_active_request_by_sink.erase(request.sink_node_id)
-	request.assigned_route_id = NOT_FOUND_ID
-	request.assigned_generator_node_id = NOT_FOUND_ID
-	runtime.powered_remaining = _powered_duration_for_delivery(request.required_energy_tier)
-	_set_sink_state(runtime, SinkState.State.POWERED)
+	_apply_delivery_effects(runtime, request)
 	return true
 
 
@@ -381,9 +464,9 @@ func debug_deliver_request(request_id: int) -> bool:
 
 func debug_deliver_active_request_for_sink(sink_node_id: int) -> bool:
 	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
-	if runtime == null or runtime.active_request_id == NOT_FOUND_ID:
+	if runtime == null or runtime.pending_request_ids.is_empty():
 		return false
-	return _deliver_request_for_sink(sink_node_id, runtime.active_request_id)
+	return _deliver_request_for_sink(sink_node_id, runtime.pending_request_ids[0])
 
 
 func unassign_request(request_id: int) -> bool:
@@ -418,51 +501,63 @@ func _advance_unpowered(runtime: SinkRuntimeState, delta: float) -> void:
 			timing.initial_duration_jitter_fraction,
 		)
 	runtime.powered_remaining = duration
+	runtime.powered_duration_total = duration
+	runtime.demand_cycle_required_power = _required_power(runtime)
+	runtime.received_power = runtime.demand_cycle_required_power
 	_set_sink_state(runtime, SinkState.State.POWERED)
 
 
 func _advance_powered(runtime: SinkRuntimeState, delta: float) -> void:
-	if runtime.active_request_id != NOT_FOUND_ID:
+	if not runtime.pending_request_ids.is_empty():
 		return
 	runtime.powered_remaining -= delta
 	if runtime.powered_remaining > 0.0:
 		return
 	runtime.powered_remaining = 0.0
-	_create_request(runtime)
+	_begin_demand_cycle(runtime)
 
 
-func _advance_requesting(runtime: SinkRuntimeState, delta: float) -> void:
-	var request: DemandRequest = _requests.get(runtime.active_request_id)
-	if request == null:
+func _advance_requesting(runtime: SinkRuntimeState, _delta: float) -> void:
+	if runtime.pending_request_ids.is_empty():
 		return
-	var remaining: float = request.get_failure_remaining(_sim_time)
+	var remaining: float = get_failure_remaining_for_sink(runtime.sink_node_id)
 	if remaining <= timing.critical_threshold and runtime.state == SinkState.State.REQUESTING:
 		_set_sink_state(runtime, SinkState.State.CRITICAL)
-		DemandLog.sink_critical(runtime.sink_node_id, request.request_id, remaining)
-		sink_entered_critical.emit(runtime.sink_node_id, request.request_id, remaining)
-	if not request.is_past_deadline(_sim_time):
+		var primary_id: int = runtime.pending_request_ids[0]
+		DemandLog.sink_critical(runtime.sink_node_id, primary_id, remaining)
+		sink_entered_critical.emit(runtime.sink_node_id, primary_id, remaining)
+	if _sim_time < runtime.failure_deadline_sim_time:
 		return
-	_fail_sink(runtime, request)
+	_fail_sink(runtime)
 
 
-func _create_request(runtime: SinkRuntimeState) -> void:
+func _begin_demand_cycle(runtime: SinkRuntimeState) -> void:
 	if runtime.state == SinkState.State.FAILED:
 		return
-	if runtime.active_request_id != NOT_FOUND_ID:
+	if not runtime.pending_request_ids.is_empty():
 		return
+	runtime.received_power = 0
+	runtime.demand_cycle_required_power = _required_power(runtime)
+	runtime.failure_deadline_sim_time = _sim_time + timing.failure_countdown
+	for slot_index in range(runtime.demand_cycle_required_power):
+		var request: DemandRequest = _create_single_request(runtime, slot_index)
+		runtime.pending_request_ids.append(request.request_id)
+	_sync_active_request_id(runtime)
+	_set_sink_state(runtime, SinkState.State.REQUESTING)
+
+
+func _create_single_request(runtime: SinkRuntimeState, slot_index: int) -> DemandRequest:
 	var request := DemandRequest.new()
 	request.request_id = _next_request_id
 	_next_request_id += 1
 	request.sink_node_id = runtime.sink_node_id
 	request.required_energy_tier = runtime.required_energy_tier
+	request.slot_index = slot_index
 	request.created_at_sim_time = _sim_time
-	request.failure_deadline_sim_time = _sim_time + timing.failure_countdown
+	request.failure_deadline_sim_time = runtime.failure_deadline_sim_time
 	request.state = DemandRequestState.State.UNASSIGNED
 	_requests[request.request_id] = request
 	_request_history.append(request.request_id)
-	_active_request_by_sink[runtime.sink_node_id] = request.request_id
-	runtime.active_request_id = request.request_id
-	_set_sink_state(runtime, SinkState.State.REQUESTING)
 	DemandLog.demand_created(
 		request.request_id,
 		runtime.sink_node_id,
@@ -470,6 +565,7 @@ func _create_request(runtime: SinkRuntimeState) -> void:
 		request.failure_deadline_sim_time,
 	)
 	request_created.emit(request.request_id, runtime.sink_node_id)
+	return request
 
 
 func _deliver_request_for_sink(sink_node_id: int, request_id: int) -> bool:
@@ -481,7 +577,7 @@ func _deliver_request_for_sink(sink_node_id: int, request_id: int) -> bool:
 		return false
 	if runtime.state == SinkState.State.FAILED:
 		return false
-	if runtime.active_request_id != request_id:
+	if request_id not in runtime.pending_request_ids:
 		return false
 	if request.state not in [
 		DemandRequestState.State.UNASSIGNED,
@@ -495,26 +591,90 @@ func _deliver_request_for_sink(sink_node_id: int, request_id: int) -> bool:
 	request_became_terminal.emit(request_id, DemandRequestState.State.DELIVERED)
 	request_delivered.emit(request_id, sink_node_id)
 	DemandLog.demand_delivered(request_id, sink_node_id, timing.powered_duration)
-	runtime.active_request_id = NOT_FOUND_ID
-	_active_request_by_sink.erase(sink_node_id)
-	request.assigned_route_id = NOT_FOUND_ID
-	request.assigned_generator_node_id = NOT_FOUND_ID
-	runtime.powered_remaining = _powered_duration_for_delivery(request.required_energy_tier)
-	_set_sink_state(runtime, SinkState.State.POWERED)
+	_apply_delivery_effects(runtime, request)
 	return true
 
 
-func _fail_sink(runtime: SinkRuntimeState, request: DemandRequest) -> void:
-	request.state = DemandRequestState.State.FAILED
-	request_became_terminal.emit(request.request_id, DemandRequestState.State.FAILED)
-	DemandLog.sink_failed(runtime.sink_node_id, request.request_id)
-	sink_failed.emit(runtime.sink_node_id, request.request_id)
-	runtime.active_request_id = NOT_FOUND_ID
-	_active_request_by_sink.erase(runtime.sink_node_id)
+func _apply_delivery_effects(runtime: SinkRuntimeState, request: DemandRequest) -> void:
+	runtime.stored_energy += tier_config.energy_per_delivery
+	_try_upgrade_visual_tier(runtime)
+	runtime.pending_request_ids.erase(request.request_id)
+	_sync_active_request_id(runtime)
 	request.assigned_route_id = NOT_FOUND_ID
 	request.assigned_generator_node_id = NOT_FOUND_ID
-	request.assigned_packet_id = NOT_FOUND_ID
+	runtime.received_power += 1
+	if runtime.received_power >= runtime.demand_cycle_required_power:
+		runtime.received_power = runtime.demand_cycle_required_power
+		runtime.powered_remaining = _powered_duration_for_runtime(runtime)
+		runtime.powered_duration_total = runtime.powered_remaining
+		_set_sink_state(runtime, SinkState.State.POWERED)
+	else:
+		sink_runtime_changed.emit(runtime.sink_node_id)
+
+
+func _try_upgrade_visual_tier(runtime: SinkRuntimeState) -> void:
+	while runtime.visual_tier < tier_config.max_visual_tier:
+		var next_tier: int = runtime.visual_tier + 1
+		var threshold: float = tier_config.get_upgrade_threshold(next_tier)
+		if runtime.stored_energy < threshold:
+			break
+		var old_tier: int = runtime.visual_tier
+		runtime.visual_tier = next_tier
+		sink_visual_tier_upgraded.emit(runtime.sink_node_id, old_tier, next_tier)
+		sink_runtime_changed.emit(runtime.sink_node_id)
+
+
+func _required_power(runtime: SinkRuntimeState) -> int:
+	return clampi(runtime.visual_tier, 1, tier_config.max_visual_tier)
+
+
+func _sync_active_request_id(runtime: SinkRuntimeState) -> void:
+	if runtime.pending_request_ids.is_empty():
+		runtime.active_request_id = NOT_FOUND_ID
+		_active_request_by_sink.erase(runtime.sink_node_id)
+	else:
+		runtime.active_request_id = runtime.pending_request_ids[0]
+		_active_request_by_sink[runtime.sink_node_id] = runtime.active_request_id
+
+
+func _cancel_all_pending(runtime: SinkRuntimeState) -> void:
+	for request_id in runtime.pending_request_ids.duplicate():
+		_cancel_request(request_id)
+	runtime.pending_request_ids.clear()
+	_sync_active_request_id(runtime)
+
+
+func _fail_sink(runtime: SinkRuntimeState) -> void:
+	if runtime.state == SinkState.State.FAILED:
+		return
+	var primary_id: int = (
+		runtime.pending_request_ids[0]
+		if not runtime.pending_request_ids.is_empty()
+		else NOT_FOUND_ID
+	)
+	for request_id in runtime.pending_request_ids.duplicate():
+		var pending_request: DemandRequest = _requests.get(request_id)
+		if pending_request == null:
+			continue
+		pending_request.state = DemandRequestState.State.FAILED
+		request_became_terminal.emit(request_id, DemandRequestState.State.FAILED)
+		pending_request.assigned_route_id = NOT_FOUND_ID
+		pending_request.assigned_generator_node_id = NOT_FOUND_ID
+		pending_request.assigned_packet_id = NOT_FOUND_ID
+	runtime.pending_request_ids.clear()
+	_sync_active_request_id(runtime)
 	_set_sink_state(runtime, SinkState.State.FAILED)
+	DemandLog.sink_failed(runtime.sink_node_id, primary_id)
+	sink_failed.emit(runtime.sink_node_id, primary_id)
+
+
+func _powered_duration_for_runtime(runtime: SinkRuntimeState) -> float:
+	var duration: float = tier_config.get_powered_duration(runtime.visual_tier)
+	if _level_sim != null and "upgrade_service" in _level_sim and _level_sim.upgrade_service != null and _level_sim.upgrade_service.modifiers != null:
+		duration *= _level_sim.upgrade_service.modifiers.get_tier_powered_duration_multiplier(
+			runtime.required_energy_tier
+		)
+	return duration
 
 
 func _powered_duration_for_delivery(tier: int) -> float:
@@ -532,8 +692,9 @@ func _cancel_request(request_id: int) -> void:
 	request_became_terminal.emit(request_id, DemandRequestState.State.CANCELLED)
 	_active_request_by_sink.erase(request.sink_node_id)
 	var runtime: SinkRuntimeState = _sink_states.get(request.sink_node_id)
-	if runtime != null and runtime.active_request_id == request_id:
-		runtime.active_request_id = NOT_FOUND_ID
+	if runtime != null:
+		runtime.pending_request_ids.erase(request_id)
+		_sync_active_request_id(runtime)
 	request.assigned_route_id = NOT_FOUND_ID
 	request.assigned_generator_node_id = NOT_FOUND_ID
 	request.assigned_packet_id = NOT_FOUND_ID
@@ -573,6 +734,13 @@ func runtime_to_dictionary(sink_node_id: int) -> Dictionary:
 		"pending_powered_duration": runtime.pending_powered_duration,
 		"spawn_animation_complete": runtime.spawn_animation_complete,
 		"start_demanding_on_run_start": runtime.start_demanding_on_run_start,
+		"visual_tier": runtime.visual_tier,
+		"stored_energy": runtime.stored_energy,
+		"received_power": runtime.received_power,
+		"demand_cycle_required_power": runtime.demand_cycle_required_power,
+		"pending_request_ids": runtime.pending_request_ids.duplicate(),
+		"failure_deadline_sim_time": runtime.failure_deadline_sim_time,
+		"powered_duration_total": runtime.powered_duration_total,
 	}
 
 
@@ -590,4 +758,19 @@ func load_runtime_from_dictionary(data: Dictionary) -> void:
 	runtime.pending_powered_duration = float(data.get("pending_powered_duration", -1.0))
 	runtime.spawn_animation_complete = bool(data.get("spawn_animation_complete", true))
 	runtime.start_demanding_on_run_start = bool(data.get("start_demanding_on_run_start", false))
+	runtime.visual_tier = maxi(1, int(data.get("visual_tier", 1)))
+	runtime.stored_energy = float(data.get("stored_energy", 0.0))
+	runtime.received_power = int(data.get("received_power", 0))
+	runtime.demand_cycle_required_power = int(data.get("demand_cycle_required_power", 1))
+	var pending_raw: Array = data.get("pending_request_ids", [])
+	runtime.pending_request_ids.clear()
+	for pending_id in pending_raw:
+		runtime.pending_request_ids.append(int(pending_id))
+	runtime.failure_deadline_sim_time = float(data.get("failure_deadline_sim_time", 0.0))
+	runtime.powered_duration_total = float(data.get("powered_duration_total", 0.0))
+	runtime.active_request_id = (
+		runtime.pending_request_ids[0]
+		if not runtime.pending_request_ids.is_empty()
+		else int(data.get("active_request_id", NOT_FOUND_ID))
+	)
 	_sink_states[sink_node_id] = runtime

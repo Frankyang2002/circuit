@@ -12,6 +12,8 @@ static func build_default_library() -> ProgressionCycleLibrary:
 	library.cycles = [
 		_build_cycle("cycle_01", 100),
 		_build_cycle("cycle_02", 250),
+		_build_cycle("cycle_03", 500),
+		_build_cycle("cycle_04", 1000),
 	]
 	return library
 
@@ -21,13 +23,15 @@ static func _build_cycle(cycle_id: String, super_target: int) -> ProgressionCycl
 	cycle.cycle_id = cycle_id
 	cycle.super_target = super_target
 	cycle.milestones = [
-		_make_milestone("minor_1", RewardType.Type.MINOR, 0.12),
-		_make_milestone("minor_2", RewardType.Type.MINOR, 0.24),
-		_make_milestone("major_1", RewardType.Type.MAJOR, 0.38),
-		_make_milestone("minor_3", RewardType.Type.MINOR, 0.50),
-		_make_milestone("minor_4", RewardType.Type.MINOR, 0.62),
-		_make_milestone("major_2", RewardType.Type.MAJOR, 0.76),
-		_make_milestone("minor_5", RewardType.Type.MINOR, 0.88),
+		_make_milestone("minor_1", RewardType.Type.MINOR, 0.10),
+		_make_milestone("minor_2", RewardType.Type.MINOR, 0.20),
+		_make_milestone("major_1", RewardType.Type.MAJOR, 0.30),
+		_make_milestone("minor_3", RewardType.Type.MINOR, 0.40),
+		_make_milestone("minor_4", RewardType.Type.MINOR, 0.50),
+		_make_milestone("minor_5", RewardType.Type.MAJOR, 0.60),
+		_make_milestone("major_2", RewardType.Type.MINOR, 0.70),
+		_make_milestone("minor_6", RewardType.Type.MINOR, 0.80),
+		_make_milestone("minor_7", RewardType.Type.MINOR, 0.90),
 		_make_milestone("super", RewardType.Type.SUPER, 1.00),
 	]
 	return cycle

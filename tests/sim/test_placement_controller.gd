@@ -158,16 +158,16 @@ func _run_rejection_tests() -> void:
 	interior_draft.end_edge_id = edge.edge_id
 	interior_draft.start_cell = Vector3i(1, 0, 0)
 	interior_draft.end_cell = Vector3i(3, 0, 0)
-	interior_draft.draft_cells = _path([Vector3i(1, 0, 0), Vector3i(2, 0, 0), Vector3i(3, 0, 0)])
-	var reject = sim.placement.commit_draft(interior_draft)
-	_assert_false(reject.ok, "P4 wire interior to wire interior rejected")
-	_assert_eq(
-		reject.code,
-		GraphOpResult.Code.WIRE_INTERIOR_TO_WIRE_INTERIOR,
-		"P4 wire interior code",
-	)
-	_assert_eq(sim.graph.get_all_edge_ids().size(), 1, "P4 graph unchanged")
-	_assert_eq(sim.placement.test_wire_inventory, 20, "P4 inventory unchanged")
+	interior_draft.draft_cells = _path([
+		Vector3i(1, 0, 0),
+		Vector3i(1, 1, 0),
+		Vector3i(2, 1, 0),
+		Vector3i(3, 1, 0),
+		Vector3i(3, 0, 0),
+	])
+	var result = sim.placement.commit_draft(interior_draft)
+	_assert_true(result.ok, "P4 wire interior to wire interior")
+	_assert_true(sim.graph.get_all_edge_ids().size() >= 2, "P4 graph gained branch edges")
 
 	var before_edges = sim.graph.get_all_edge_ids().size()
 	var before_grid = sim.placement.test_spatial_grid.duplicate()

@@ -14,7 +14,6 @@ static func to_dictionary(service) -> Dictionary:
 		"inventory": service.inventory.to_dictionary() if service.inventory != null else {},
 		"candidate_sets": _candidate_sets_to_array(service.candidate_sets_by_milestone_key),
 		"selected_upgrade_log": service.selected_upgrade_log.duplicate(true),
-		"edge_wire_types": service.export_edge_wire_types(),
 	}
 
 
@@ -31,7 +30,6 @@ static func load_into(service, data: Dictionary) -> bool:
 			var set = service.RewardCandidateSet.from_dictionary(raw)
 			service.candidate_sets_by_milestone_key[set.milestone_key] = set
 	service.selected_upgrade_log = data.get("selected_upgrade_log", []).duplicate(true)
-	service.import_edge_wire_types(data.get("edge_wire_types", {}))
 	if service.modifiers != null:
 		service.modifiers.configure(service.state, service.balance, service._sim.graph if service._sim != null else null)
 	return true

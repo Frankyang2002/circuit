@@ -1,10 +1,16 @@
 extends Resource
 class_name UpgradeBalanceConfig
 
-@export var standard_wire_bundle_amount: int = 10
-@export var fast_wire_bundle_amount: int = 4
 @export var starting_standard_wire_length: int = 20
-@export var fast_wire_speed_multiplier: float = 1.5
+
+## Discrete inventory grants when a reward is applied (inventory_amount 0 on definition).
+@export var standard_wire_bundle_amount: int = 10
+@export var production_speed_tokens_per_reward: int = 1
+@export var demolish_tokens_per_reward: int = 3
+@export var generator_tokens_per_reward: int = 1
+@export var transformer_pairs_per_reward: int = 1
+@export var universal_generator_tokens_per_reward: int = 1
+@export var zone_tokens_per_reward: int = 10
 
 @export var local_production_speed_bonus: float = 0.20
 @export var max_local_speed_tokens_per_building: int = 3

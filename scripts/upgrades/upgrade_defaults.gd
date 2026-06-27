@@ -23,14 +23,6 @@ static func _build_mvp_definitions() -> Array:
 		UpgradeType.EffectType.WIRE_BUNDLE_STANDARD,
 		["connectivity"],
 	))
-	defs.append(_wire_def(
-		"minor_fast_wire_bundle",
-		"Fast Wire Bundle",
-		"Gain fast wire length. Packets travel faster on fast wire.",
-		UpgradeType.EffectType.WIRE_BUNDLE_FAST,
-		["connectivity"],
-		1,
-	))
 	defs.append(_def(
 		"minor_production_speed_token",
 		"Production Speed Token",
@@ -40,7 +32,21 @@ static func _build_mvp_definitions() -> Array:
 		UpgradeType.TargetScope.INVENTORY,
 		0,
 		0.0,
-		1,
+		0,
+		0,
+		true,
+		["flexible_local"],
+	))
+	defs.append(_def(
+		"minor_demolish_token",
+		"Demolish Token",
+		"Click a sink to remove it from the grid, including active and failed sinks.",
+		RewardType.Type.MINOR,
+		UpgradeType.EffectType.DEMOLISH_TOKEN,
+		UpgradeType.TargetScope.INVENTORY,
+		0,
+		0.0,
+		0,
 		0,
 		true,
 		["flexible_local"],
@@ -49,8 +55,8 @@ static func _build_mvp_definitions() -> Array:
 		var name: String = EnergyTier.debug_name(tier)
 		defs.append(_def(
 			"minor_tier_duration_t%d" % tier,
-			"%s Power Endurance" % name,
-			"%s-powered sinks stay powered 15%% longer per level." % name,
+			"%s Power Value" % name,
+			"%s deliveries grant more progress and sinks stay powered longer per level." % name,
 			RewardType.Type.MINOR,
 			UpgradeType.EffectType.TIER_POWERED_DURATION,
 			UpgradeType.TargetScope.TIER,
@@ -64,7 +70,7 @@ static func _build_mvp_definitions() -> Array:
 		defs.append(_def(
 			"minor_tier_packet_speed_t%d" % tier,
 			"%s Packet Speed" % name,
-			"%s packets move 15%% faster per level." % name,
+			"%s packets move 15%% faster and production is 15%% faster per level." % name,
 			RewardType.Type.MINOR,
 			UpgradeType.EffectType.TIER_PACKET_SPEED,
 			UpgradeType.TargetScope.TIER,
@@ -86,10 +92,26 @@ static func _build_mvp_definitions() -> Array:
 			UpgradeType.TargetScope.PLACEMENT_TOKEN,
 			tier,
 			0.0,
-			1,
+			0,
 			0,
 			true,
-			["generator"],
+		["generator"],
+	))
+	for tier in EnergyTier.all_tiers():
+		var name: String = EnergyTier.debug_name(tier)
+		defs.append(_def(
+			"major_zone_t%d" % tier,
+			"%s Zone Pack" % name,
+			"Place zone tiles on the grid by dragging a rectangle. Only matching-tier sinks can spawn on zoned tiles. Zones can be replaced but not removed.",
+			RewardType.Type.MAJOR,
+			UpgradeType.EffectType.ZONE_TOKEN,
+			UpgradeType.TargetScope.PLACEMENT_TOKEN,
+			tier,
+			0.0,
+			0,
+			0,
+			true,
+			["zone"],
 		))
 	defs.append(_def(
 		"major_transformer_pair",
@@ -100,7 +122,7 @@ static func _build_mvp_definitions() -> Array:
 		UpgradeType.TargetScope.PLACEMENT_TOKEN,
 		0,
 		0.0,
-		1,
+		0,
 		0,
 		true,
 		["transformer_pair"],
@@ -142,7 +164,7 @@ static func _build_mvp_definitions() -> Array:
 		UpgradeType.TargetScope.PLACEMENT_TOKEN,
 		0,
 		0.0,
-		1,
+		0,
 		0,
 		true,
 		["super"],
@@ -156,7 +178,6 @@ static func _wire_def(
 	description: String,
 	effect_type: int,
 	tags: Array,
-	wire_kind: int = 0,
 ) -> UpgradeDefinition:
 	return _def(
 		upgrade_id,

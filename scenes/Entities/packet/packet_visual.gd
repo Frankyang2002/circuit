@@ -24,6 +24,7 @@ func _ready() -> void:
 	VisualLayers.apply_packet_root(self)
 	if label != null:
 		VisualLayers.apply_debug_label(label)
+		label.visible = _debug_labels_enabled()
 		label.add_theme_font_size_override("font_size", 10)
 
 
@@ -40,6 +41,7 @@ func configure(
 	_update_sprite()
 	if label != null:
 		VisualLayers.apply_debug_label(label)
+		label.visible = _debug_labels_enabled()
 		label.text = "p%d" % packet_id
 
 
@@ -61,3 +63,9 @@ func set_energy_tier(tier: int) -> void:
 
 func _update_sprite() -> void:
 	TierVisuals.apply_packet_sprite(sprite, energy_tier)
+	sprite.modulate = Color.WHITE
+
+
+func _debug_labels_enabled() -> bool:
+	var game_state = get_node_or_null("/root/GameState")
+	return game_state != null and game_state.show_debug_ui

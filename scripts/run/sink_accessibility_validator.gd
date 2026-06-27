@@ -116,33 +116,23 @@ func _is_cell_traversable(cell: Vector3i, blocked: Dictionary) -> bool:
 	return true
 
 
-func _is_power_entity_cell(cell: Vector3i) -> bool:
-	var grid = _grid_manager()
-	if grid == null or grid.grid == null:
-		return false
-	if not grid.grid.has(cell):
-		return false
-	var power = grid.get_power(cell)
-	return power != null
+func _is_power_entity_cell(_cell: Vector3i) -> bool:
+	return false
 
 
 func _cell_in_bounds(cell: Vector3i) -> bool:
 	var base_layer: int = _base_layer()
-	if not _cell_exists_in_grid(cell):
+	if (
+		cell.x < -_grid_half_width
+		or cell.x > _grid_half_width
+		or cell.y < -_grid_half_height
+		or cell.y > _grid_half_height
+		or cell.z != base_layer
+	):
 		return false
-	return (
-		cell.x >= -_grid_half_width
-		and cell.x <= _grid_half_width
-		and cell.y >= -_grid_half_height
-		and cell.y <= _grid_half_height
-		and cell.z == base_layer
-	)
-
-
-func _cell_exists_in_grid(cell: Vector3i) -> bool:
 	var grid = _grid_manager()
 	if grid == null or grid.grid == null:
-		return false
+		return true
 	return grid.grid.has(cell)
 
 

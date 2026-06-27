@@ -1,22 +1,19 @@
 extends Entity
 class_name Wire
 
-var power_storage: Power = null
-var path_buffer: Array[Power] = [] as Array[Power]
 var lines: Array[Line2D] = [] as Array[Line2D]
 var polygon: Polygon2D
 var ring: Line2D
 var _path_prev: Vector3i = Vector3i.ZERO
 var _path_next: Vector3i = Vector3i.ZERO
 var _has_path_context: bool = false
-var wire_style: int = 0
 
 const WirePathGeometry = preload("../../../scripts/sim/wire_path_geometry.gd")
 const VisualLayers = preload("../../../scripts/visual/visual_layers.gd")
 
 @export var radius: float = 12.0
 @export var points: int = 32
-@export var stroke_colour: Color = Color("#003C42")
+@export var stroke_colour: Color = Color("000000ff")
 @export var width: float = 4.0
 
 
@@ -36,7 +33,7 @@ func _ready() -> void:
 		circle_points.append(p)
 
 	polygon.polygon = circle_points
-	polygon.color = Color("#00B7C2")
+	polygon.color = Color("262626ff")
 	VisualLayers.apply_wire_child(polygon, VisualLayers.WIRE_JOINT_FILL)
 	add_child(polygon)
 
@@ -60,18 +57,6 @@ func update_visuals() -> void:
 			_draw_local_segment_toward(_path_prev)
 		if _path_next != grid_position:
 			draw_sheathed_line(grid_position, _path_next)
-		return
-
-	for entity in input_entities:
-		draw_sheathed_line(grid_position, entity.grid_position)
-
-	for entity in output_entities:
-		draw_sheathed_line(grid_position, entity.grid_position)
-
-
-func set_wire_style(style: int) -> void:
-	wire_style = style
-	update_visuals()
 
 
 func set_path_context(prev_cell: Vector3i, next_cell: Vector3i) -> void:
@@ -82,8 +67,8 @@ func set_path_context(prev_cell: Vector3i, next_cell: Vector3i) -> void:
 
 func _draw_local_segment_toward(
 	toward: Vector3i,
-	core_color: Color = Color("#00B7C2"),
-	sheath_color: Color = Color("#003C42"),
+	core_color: Color = Color("2b2b2bff"),
+	sheath_color: Color = Color("000000ff"),
 ) -> void:
 	var style := _style_colors()
 	var end := GridManager.grid_to_world(toward) - GridManager.grid_to_world(grid_position)
@@ -109,8 +94,8 @@ func _draw_local_segment_toward(
 func draw_sheathed_line(
 	from: Vector3i,
 	to: Vector3i,
-	core_color: Color = Color("#00B7C2"),
-	sheath_color: Color = Color("#003C42"),
+	core_color: Color = GlobalColours.WIRE_CORE,
+	sheath_color: Color = GlobalColours.WIRE_SHEATH,
 ) -> void:
 	var style := _style_colors()
 	var start = Vector2(0, 0)
@@ -135,29 +120,11 @@ func draw_sheathed_line(
 
 
 func _style_colors() -> Dictionary:
-	if wire_style == 1:
-		return {
-			"core": Color("#FFB347"),
-			"sheath": Color("#5C3D1E"),
-			"width_mult": 1.25,
-		}
 	return {
-		"core": Color("#00B7C2"),
-		"sheath": Color("#003C42"),
+		"core": GlobalColours.WIRE_CORE,
+		"sheath": GlobalColours.WIRE_SHEATH,
 		"width_mult": 1.0,
 	}
-
-
-func update_connected_visuals() -> void:
-	update_visuals()
-
-	for entity in output_entities:
-		if entity is Wire:
-			entity.update_visuals()
-
-	for entity in input_entities:
-		if entity is Wire:
-			entity.update_visuals()
 
 
 func loop_indication() -> void:

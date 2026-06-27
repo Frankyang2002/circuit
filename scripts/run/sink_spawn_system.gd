@@ -52,8 +52,13 @@ func try_spawn_dynamic_sink(
 	occupied_cells: Dictionary,
 	extra_blocked: Dictionary = {},
 ) -> Dictionary:
-	var cell: Vector3i = _position_finder.find_spawn_cell(rng, occupied_cells, extra_blocked)
+	var tier: int = select_tier(phase, rng)
+	var cell: Vector3i = _position_finder.find_spawn_cell_for_tier(
+		tier,
+		rng,
+		occupied_cells,
+		extra_blocked,
+	)
 	if cell == Vector3i(999999, 999999, 999999):
 		return {"ok": false, "reason": "no_valid_cell"}
-	var tier: int = select_tier(phase, rng)
 	return {"ok": true, "tier": tier, "cell": cell}

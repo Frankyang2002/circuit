@@ -48,7 +48,7 @@ func _run_accessibility_tests() -> void:
 	_runner.run_case("reachable_candidate_accepted", func() -> void:
 		var ctx = _sim_with_sinks([Vector3i(3, 0, 0)])
 		var validator = SinkAccessibilityValidator.new()
-		validator.configure(ctx.sim, config)
+		validator.configure(ctx.sim, config, 9, 5)
 		_runner.assert_true(validator.is_valid_sink_spawn(Vector3i(-3, 0, 0)), "SA1 reachable candidate accepted")
 	)
 
@@ -60,7 +60,7 @@ func _run_accessibility_tests() -> void:
 			Vector3i(0, 6, 0),
 		])
 		var validator = SinkAccessibilityValidator.new()
-		validator.configure(ctx.sim, config)
+		validator.configure(ctx.sim, config, 9, 5)
 		_runner.assert_false(validator.is_valid_sink_spawn(Vector3i(0, 4, 0)), "SA2 isolating candidate rejected")
 	)
 
@@ -72,7 +72,7 @@ func _run_accessibility_tests() -> void:
 			Vector3i(0, 4, 0),
 		])
 		var validator = SinkAccessibilityValidator.new()
-		validator.configure(ctx.sim, config)
+		validator.configure(ctx.sim, config, 9, 5)
 		_runner.assert_false(validator.is_valid_sink_spawn(Vector3i(0, 2, 0)), "SA3 enclosing candidate rejected")
 	)
 
@@ -84,7 +84,7 @@ func _run_accessibility_tests() -> void:
 			Vector3i(0, 5, 0),
 		])
 		var validator = SinkAccessibilityValidator.new()
-		validator.configure(ctx.sim, config)
+		validator.configure(ctx.sim, config, 9, 5)
 		_runner.assert_false(validator.is_valid_sink_spawn(Vector3i(0, 3, 0)), "SA4 final square sink rejected")
 	)
 
@@ -100,14 +100,14 @@ func _run_accessibility_tests() -> void:
 			[_cell(0, 0, 0), _cell(1, 0, 0), _cell(2, 0, 0), _cell(3, 0, 0), _cell(4, 0, 0)],
 		)
 		var validator = SinkAccessibilityValidator.new()
-		validator.configure(sim, config)
+		validator.configure(sim, config, 9, 5)
 		_runner.assert_true(validator.is_valid_sink_spawn(_cell(2, 0, 0)), "SA5 wire interior traversable")
 	)
 
 	_runner.run_case("spawn_finder_rejects_reserved_cell", func() -> void:
 		var ctx = _sim_with_sinks([Vector3i(3, 0, 0)])
 		var finder = SpawnPositionFinder.new()
-		finder.configure(ctx.sim, config)
+		finder.configure(ctx.sim, config, 9, 5)
 		var reserved := {Vector3i(-3, 0, 0): true}
 		_runner.assert_false(
 			finder.is_valid_spawn_cell(Vector3i(-3, 0, 0), {}, reserved),
@@ -123,7 +123,7 @@ func _run_accessibility_tests() -> void:
 			Vector3i(0, 6, 0),
 		])
 		var validator = SinkAccessibilityValidator.new()
-		validator.configure(ctx.sim, config)
+		validator.configure(ctx.sim, config, 9, 5)
 		_runner.assert_false(validator.is_valid_sink_spawn(Vector3i(0, 4, 0)), "SA7 isolates victim sink")
 	)
 
@@ -135,7 +135,7 @@ func _run_accessibility_tests() -> void:
 			Vector3i(0, 6, 0),
 		])
 		var finder = SpawnPositionFinder.new()
-		finder.configure(ctx.sim, config)
+		finder.configure(ctx.sim, config, 9, 5)
 		_runner.assert_false(finder.is_valid_spawn_cell(Vector3i(0, 4, 0)), "SA8 finder rejects inaccessible")
 	)
 

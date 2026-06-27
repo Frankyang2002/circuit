@@ -1,0 +1,51 @@
+[gd_scene load_steps=3 format=3 uid="uid://test_pkt_ind_visual"]
+
+[ext_resource type="Script" path="res://tests/visual/test_packet_indicator_visual.gd" id="1"]
+[ext_resource type="PackedScene" uid="uid://c8pktind7scene" path="res://scenes/ui/PacketIndicator/packet_indicator.tscn" id="2"]
+
+[node name="TestPacketIndicatorVisual" type="Node2D"]
+script = ExtResource("1")
+
+[node name="PoweredIndicator" parent="." instance=ExtResource("2")]
+offset_left = -120.0
+offset_top = -32.0
+offset_right = -104.0
+offset_bottom = -16.0
+
+[node name="DemandIndicator" parent="." instance=ExtResource("2")]
+offset_left = -8.0
+offset_top = -32.0
+offset_right = 8.0
+offset_bottom = -16.0
+
+[node name="GeneratorIndicator" parent="." instance=ExtResource("2")]
+offset_left = 104.0
+offset_top = -32.0
+offset_right = 120.0
+offset_bottom = -16.0
+
+[node name="Labels" type="Node2D" parent="."]
+
+[node name="PoweredLabel" type="Label" parent="Labels"]
+offset_left = -152.0
+offset_top = 40.0
+offset_right = -72.0
+offset_bottom = 58.0
+text = "Powered drain"
+horizontal_alignment = 1
+
+[node name="DemandLabel" type="Label" parent="Labels"]
+offset_left = -40.0
+offset_top = 40.0
+offset_right = 40.0
+offset_bottom = 58.0
+text = "Demand failure"
+horizontal_alignment = 1
+
+[node name="GeneratorLabel" type="Label" parent="Labels"]
+offset_left = 72.0
+offset_top = 40.0
+offset_right = 152.0
+offset_bottom = 58.0
+text = "Generator fill"
+horizontal_alignment = 1

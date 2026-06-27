@@ -13,6 +13,26 @@ var _next_infrastructure_generation: int = 1
 
 var run_seed: int = 12345
 var reward_generation_counter: int = 0
+var zone_tier_by_cell: Dictionary = {}
+
+
+static func cell_key(cell: Vector3i) -> String:
+	return "%d,%d,%d" % [cell.x, cell.y, cell.z]
+
+
+func get_zone_tier(cell: Vector3i) -> int:
+	return int(zone_tier_by_cell.get(cell_key(cell), 0))
+
+
+func set_zone_tier(cell: Vector3i, tier: int) -> void:
+	if tier <= 0:
+		zone_tier_by_cell.erase(cell_key(cell))
+	else:
+		zone_tier_by_cell[cell_key(cell)] = tier
+
+
+func clear_zones() -> void:
+	zone_tier_by_cell.clear()
 
 
 func register_infrastructure_node(node_id: int) -> int:
@@ -63,6 +83,7 @@ func to_dictionary() -> Dictionary:
 		"next_infrastructure_generation": _next_infrastructure_generation,
 		"run_seed": run_seed,
 		"reward_generation_counter": reward_generation_counter,
+		"zone_tier_by_cell": zone_tier_by_cell.duplicate(),
 	}
 
 
@@ -78,3 +99,4 @@ func load_from_dictionary(data: Dictionary) -> void:
 	_next_infrastructure_generation = int(data.get("next_infrastructure_generation", 1))
 	run_seed = int(data.get("run_seed", 12345))
 	reward_generation_counter = int(data.get("reward_generation_counter", 0))
+	zone_tier_by_cell = data.get("zone_tier_by_cell", {}).duplicate()

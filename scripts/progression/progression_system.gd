@@ -7,6 +7,7 @@ class_name ProgressionSystem
 const ProgressionCycleLibrary = preload("progression_cycle_library.gd")
 const ProgressionCycleConfig = preload("progression_cycle_config.gd")
 const ProgressAmountConfig = preload("progress_amount_config.gd")
+const PowerScoreConfig = preload("../balance/power_score_config.gd")
 const ProgressionValidator = preload("progression_validator.gd")
 const ProgressionMilestoneEvaluator = preload("progression_milestone_evaluator.gd")
 const ProgressionBarMath = preload("progression_bar_math.gd")
@@ -41,6 +42,7 @@ var active: bool = false
 var _sim
 var _cycle_library: ProgressionCycleLibrary
 var _amount_config: ProgressAmountConfig = ProgressAmountConfig.new()
+var _power_score_config: PowerScoreConfig = null
 var _reward_queue: RewardQueue = RewardQueue.new()
 
 var total_progress: int = 0
@@ -59,8 +61,16 @@ var _pause_snapshot: SimulationPauseSnapshot = null
 var _reward_pause_active: bool = false
 
 
-func configure(level_simulation, cycle_library: ProgressionCycleLibrary = null) -> void:
+func configure(
+	level_simulation,
+	cycle_library: ProgressionCycleLibrary = null,
+	power_score_config: PowerScoreConfig = null,
+) -> void:
 	_sim = level_simulation
+	_power_score_config = power_score_config
+	if _power_score_config == null:
+		_power_score_config = PowerScoreConfig.new()
+	_amount_config.mode = ProgressAmountConfig.Mode.POWER_TIER_SCORE
 	_cycle_library = (
 		cycle_library if cycle_library != null
 		else ProgressionDefaults.build_default_library()
@@ -266,11 +276,26 @@ func load_from_dictionary(data: Dictionary) -> bool:
 func _progress_amount_for_request(request) -> int:
 	if _amount_config == null:
 		return 1
+	var tier: int = request.delivered_energy_tier
+	if tier <= 0:
+		tier = request.required_energy_tier
+	var base_amount: int = 1
 	match _amount_config.mode:
+		ProgressAmountConfig.Mode.POWER_TIER_SCORE:
+			if _power_score_config != null:
+				base_amount = _power_score_config.get_score_value_for_tier(tier)
+			else:
+				base_amount = maxi(1, tier)
 		ProgressAmountConfig.Mode.SINK_TIER:
-			return maxi(1, request.required_energy_tier)
+			base_amount = maxi(1, request.required_energy_tier)
 		_:
-			return maxi(1, _amount_config.fixed_amount)
+			base_amount = maxi(1, _amount_config.fixed_amount)
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null:
+		var multiplier: float = _sim.upgrade_service.modifiers.get_tier_power_value_multiplier(
+			tier,
+		)
+		return maxi(1, int(round(float(base_amount) * multiplier)))
+	return base_amount
 
 
 func _evaluate_progress_change(old_progress: int, new_progress: int) -> void:

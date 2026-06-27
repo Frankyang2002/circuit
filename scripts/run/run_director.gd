@@ -7,6 +7,7 @@ class_name RunDirector
 
 const RunStateScript = preload("run_state.gd")
 const RunConfig = preload("run_config.gd")
+const SinkTierConfig = preload("../sim/sink/sink_tier_config.gd")
 const RunDefaults = preload("run_defaults.gd")
 const RunConfigValidator = preload("run_config_validator.gd")
 const RunSummary = preload("run_summary.gd")
@@ -39,6 +40,7 @@ var phase_elapsed: float = 0.0
 var total_elapsed: float = 0.0
 var next_spawn_in: float = 0.0
 var failure_count: int = 0
+## Legacy save field; runtime failure_count always mirrors SinkSystem.get_dead_sink_count().
 var counted_failure_keys: Dictionary = {}
 var spawn_paused: bool = false
 var pending_run_end: int = -1
@@ -56,6 +58,7 @@ var _autostart_completed: bool = false
 var _signals_connected: bool = false
 var _restart_requested: bool = false
 var _final_cycle_index: int = -1
+var _game_speed_paused: bool = false
 
 
 func configure(level_simulation) -> void:
@@ -144,10 +147,18 @@ func player_resume() -> void:
 		return
 	_restore_player_pause_snapshot(_player_pause_snapshot)
 	_player_pause_snapshot = null
-	spawn_paused = false
+	spawn_paused = _game_speed_paused
 	if _development_system != null:
-		_development_system.paused = false
+		_development_system.paused = _game_speed_paused
 	_set_run_state(RunStateScript.State.RUNNING)
+
+
+func set_game_speed_paused(paused: bool) -> void:
+	_game_speed_paused = paused
+	if run_state == RunStateScript.State.RUNNING:
+		spawn_paused = paused
+		if _development_system != null:
+			_development_system.paused = paused
 
 
 func advance(delta: float) -> void:
@@ -159,7 +170,7 @@ func advance(delta: float) -> void:
 		return
 	total_elapsed += delta
 	summary.elapsed_time = total_elapsed
-	if run_state == RunStateScript.State.RUNNING and not spawn_paused:
+	if run_state == RunStateScript.State.RUNNING and not spawn_paused and not _game_speed_paused:
 		phase_elapsed += delta
 		_advance_sink_development(delta)
 		_try_advance_phase()
@@ -188,6 +199,7 @@ func _execute_reset_and_start(run_config: RunConfig, is_restart: bool) -> void:
 	if is_restart:
 		summary.restart_count += 1
 	config = run_config.duplicate_config()
+	_apply_sink_tier_config()
 	_resolve_final_cycle_index()
 	rng.seed = config.run_seed
 	_refresh_spawn_grid_bounds()
@@ -207,7 +219,6 @@ func _execute_reset_and_start(run_config: RunConfig, is_restart: bool) -> void:
 	# Starting inventory is granted exactly once per fresh run, never on load_from_dictionary.
 	_sim.upgrade_service.set_starting_inventory(
 		config.starting_standard_wire,
-		config.starting_fast_wire,
 	)
 	_place_starting_infrastructure()
 	_connect_run_signals()
@@ -221,6 +232,8 @@ func _execute_reset_and_start(run_config: RunConfig, is_restart: bool) -> void:
 	if game_state != null:
 		game_state.game_state = game_state.NORMAL
 	_sim.set_simulation_paused(false, "run_start")
+	if _sim != null and _sim.has_method("apply_game_speed_on_run_start"):
+		_sim.apply_game_speed_on_run_start()
 	if _sim != null and _sim.sinks != null:
 		_sim.sinks.set_run_grace_active(true)
 	_emit_summary()
@@ -369,14 +382,8 @@ func catch_up_phases_after_load() -> void:
 		phase_elapsed = 0.0
 
 
-func _on_sink_failed(sink_node_id: int, request_id: int) -> void:
-	# Failure identity pairs sink + request so duplicate sink_failed signals are ignored.
-	var failure_key := "%s:%s" % [sink_node_id, request_id]
-	if counted_failure_keys.has(failure_key):
-		return
-	counted_failure_keys[failure_key] = true
-	failure_count += 1
-	summary.sink_failures = failure_count
+func _on_sink_failed(_sink_node_id: int, _request_id: int) -> void:
+	_sync_failure_count()
 	if failure_count >= config.failure_limit:
 		if run_state == RunStateScript.State.REWARD_SELECT:
 			pending_run_end = RunStateScript.State.LOST
@@ -395,6 +402,8 @@ func _advance_sink_development(delta: float) -> void:
 func _on_construction_completed(_development_id: int, cell: Vector3i, tier: int) -> void:
 	var grid = _grid_manager()
 	if grid == null:
+		return
+	if grid.has_method("is_base_cell_in_bounds") and not grid.is_base_cell_in_bounds(cell):
 		return
 	var sink = PowerSinkScene.instantiate()
 	sink.set_tier(tier)
@@ -525,6 +534,15 @@ func _clear_run_entities() -> void:
 		grid.clear_infrastructure(_sim)
 
 
+func _apply_sink_tier_config() -> void:
+	if _sim == null or _sim.sinks == null:
+		return
+	if config != null and config.sink_tier_config != null:
+		_sim.sinks.set_tier_config(config.sink_tier_config)
+	else:
+		_sim.sinks.set_tier_config(SinkTierConfig.default_config())
+
+
 ## Clears sim state but keeps subsystem Node instances and configure() wiring intact.
 func _reset_subsystems() -> void:
 	if _sim == null:
@@ -620,7 +638,15 @@ func _restore_player_pause_snapshot(snapshot: RunPauseSnapshot) -> void:
 	spawn_paused = snapshot.spawn_paused
 
 
+func _sync_failure_count() -> void:
+	if _sim == null or _sim.sinks == null:
+		return
+	failure_count = _sim.sinks.get_dead_sink_count()
+	summary.sink_failures = failure_count
+
+
 func _emit_summary() -> void:
+	_sync_failure_count()
 	summary_changed.emit(summary.to_dictionary())
 
 

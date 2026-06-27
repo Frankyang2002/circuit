@@ -19,7 +19,11 @@ func can_place_at(cell: Vector3i, slot_id: String) -> Dictionary:
 	if not _sim.upgrade_service.has_inventory_for_slot(slot_id):
 		return {"ok": false, "reason": "no_inventory"}
 	var grid = _get_grid_manager()
-	if grid == null or not grid.grid.has(cell):
+	if grid == null:
+		return {"ok": false, "reason": "no_grid"}
+	if grid.has_method("is_base_cell_in_bounds") and not grid.is_base_cell_in_bounds(cell):
+		return {"ok": false, "reason": "out_of_bounds"}
+	if not grid.grid.has(cell):
 		return {"ok": false, "reason": "out_of_bounds"}
 	if cell.z != GameState.BASE:
 		return {"ok": false, "reason": "wrong_layer"}

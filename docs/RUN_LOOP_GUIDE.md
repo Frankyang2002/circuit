@@ -154,13 +154,13 @@ After failure: `_queue_failed_cleanup` with `failed_sink_cleanup_delay` (2s). En
 
 ```mermaid
 stateDiagram-v2
-    PRE_RUN --> RUNNING: reset complete
-    RUNNING --> PAUSED: player_pause
-    PAUSED --> RUNNING: player_resume
-    RUNNING --> REWARD_SELECT: milestone
-    REWARD_SELECT --> RUNNING: rewards cleared
-    RUNNING --> LOST: failures >= limit
-    RUNNING --> WON: final SUPER resolved
-    LOST --> RUNNING: restart
-    WON --> RUNNING: restart
+	PRE_RUN --> RUNNING: reset complete
+	RUNNING --> PAUSED: player_pause
+	PAUSED --> RUNNING: player_resume
+	RUNNING --> REWARD_SELECT: milestone
+	REWARD_SELECT --> RUNNING: rewards cleared
+	RUNNING --> LOST: failures >= limit
+	RUNNING --> WON: final SUPER resolved
+	LOST --> RUNNING: restart
+	WON --> RUNNING: restart
 ```

@@ -3,7 +3,6 @@ extends RefCounted
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 const GAME_STATE_NORMAL := 0
-const GAME_STATE_CHOOSING := 1
 const GAME_STATE_REWARD_SELECT := 2
 
 var _runner: TestSuiteRunner
@@ -59,7 +58,7 @@ func _make_system():
 	sim.transformer_system.paused = false
 	sim.packet_system.paused = true
 	sim.game_state_node = GameStateStub.new()
-	sim.game_state_node.game_state = GAME_STATE_CHOOSING
+	sim.game_state_node.game_state = GAME_STATE_NORMAL
 	var system = ProgressionSystem.new()
 	system.configure(sim, ProgressionDefaults.build_default_library())
 	return {"system": system, "sim": sim}
@@ -94,7 +93,7 @@ func _run_pause_tests() -> void:
 		_runner.assert_eq(first_snapshot, second_snapshot, "PP8 snapshot not overwritten")
 
 		system.resolve_current_reward(0)
-		_runner.assert_eq(gs.game_state, GAME_STATE_CHOOSING, "PP9 game state restored")
+		_runner.assert_eq(gs.game_state, GAME_STATE_NORMAL, "PP9 game state restored")
 		_runner.assert_true(sim.sinks.paused, "PP10 sink pause restored true")
 		_runner.assert_false(sim.dispatcher.paused, "PP11 dispatcher pause restored false")
 		_runner.assert_true(sim.generator_system.paused, "PP12 generator pause restored true")

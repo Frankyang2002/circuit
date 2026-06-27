@@ -7,7 +7,6 @@ const ProductionTimingConfig = preload("../sim/generator/production_timing_confi
 const TransformerTimingConfig = preload("../sim/transformer/transformer_timing_config.gd")
 const UpgradeBalanceConfig = preload("upgrade_balance_config.gd")
 const UpgradeType = preload("upgrade_type.gd")
-const GridGraphEdge = preload("../sim/graph/grid_graph_edge.gd")
 
 var _state
 var _balance: UpgradeBalanceConfig
@@ -33,6 +32,10 @@ func get_global_packet_speed_multiplier() -> float:
 
 
 func get_tier_powered_duration_multiplier(tier: int) -> float:
+	return get_tier_power_value_multiplier(tier)
+
+
+func get_tier_power_value_multiplier(tier: int) -> float:
 	if _state == null or _balance == null:
 		return 1.0
 	var level: int = _state.get_tier_duration_level(tier)
@@ -53,25 +56,13 @@ func get_local_production_speed_multiplier(node_id: int) -> float:
 	return pow(1.0 + _balance.local_production_speed_bonus, count)
 
 
-func get_edge_wire_speed_multiplier(edge_id: int) -> float:
-	if _graph == null or edge_id <= 0:
-		return 1.0
-	var edge = _graph.get_edge(edge_id)
-	if edge == null:
-		return 1.0
-	if edge.has_method("get_wire_type") and edge.get_wire_type() == GridGraphEdge.WireType.FAST:
-		return _balance.fast_wire_speed_multiplier if _balance != null else 1.5
-	return 1.0
-
-
-## Base tier × global × tier-specific × edge wire type. Shared by movement and route scoring.
-func get_effective_packet_speed(tier: int, edge_id: int) -> float:
+## Base tier × global × tier-specific. Shared by movement and route scoring.
+func get_effective_packet_speed(tier: int, _edge_id: int = -1) -> float:
 	var base_speed: float = PacketMovementConfig.base_speed_cells_per_second(tier)
 	return (
 		base_speed
 		* get_global_packet_speed_multiplier()
 		* get_tier_packet_speed_multiplier(tier)
-		* get_edge_wire_speed_multiplier(edge_id)
 	)
 
 
@@ -91,6 +82,7 @@ func get_production_duration(
 		base_duration
 		* get_generator_type_duration_multiplier(is_universal)
 		/ get_global_production_speed_multiplier()
+		/ get_tier_packet_speed_multiplier(tier)
 		/ get_local_production_speed_multiplier(generator_node_id)
 	)
 
@@ -100,6 +92,7 @@ func get_transformer_processing_duration(input_tier: int, transformer_node_id: i
 	return (
 		base_duration
 		/ get_global_production_speed_multiplier()
+		/ get_tier_packet_speed_multiplier(input_tier)
 		/ get_local_production_speed_multiplier(transformer_node_id)
 	)
 

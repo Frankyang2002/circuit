@@ -19,9 +19,9 @@ enum TriggerType {
 @export var tier_4_weight: float = 0.0
 @export var tier_5_weight: float = 0.0
 
-@export var active_sink_cap: int = 4
-@export var spawn_interval_min: float = 8.0
-@export var spawn_interval_max: float = 14.0
+@export var active_sink_cap: int = 99
+@export var spawn_interval_min: float = 10.0
+@export var spawn_interval_max: float = 15.0
 @export var sink_powered_duration_multiplier: float = 1.0
 @export var request_deadline_multiplier: float = 1.0
 

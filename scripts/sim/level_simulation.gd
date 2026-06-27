@@ -23,8 +23,11 @@ const TransformerRegistry = preload("transformer/transformer_registry.gd")
 const TransformerSystem = preload("transformer/transformer_system.gd")
 const ProgressionSystem = preload("../progression/progression_system.gd")
 const ProgressionDefaults = preload("../progression/progression_defaults.gd")
+const PowerScoreConfig = preload("../balance/power_score_config.gd")
 const UpgradeService = preload("../upgrades/upgrade_service.gd")
 const BuildingPlacementService = preload("building_placement_service.gd")
+const ZonePlacementService = preload("zone_placement_service.gd")
+const SinkDemolishService = preload("sink_demolish_service.gd")
 
 var graph: GridGraph
 var binding: GridGraphBinding
@@ -39,8 +42,11 @@ var transformer_system: TransformerSystem
 var progression_system: ProgressionSystem
 var upgrade_service: UpgradeService
 var building_placement: BuildingPlacementService
+var zone_placement: ZonePlacementService
+var sink_demolish: SinkDemolishService
 var run_director: RunDirector
 var autostart_run: bool = true
+var power_score_config: PowerScoreConfig = null
 
 const RunDirector = preload("res://scripts/run/run_director.gd")
 
@@ -77,6 +83,10 @@ func _ready() -> void:
 	add_child(upgrade_service)
 	building_placement = BuildingPlacementService.new()
 	building_placement.configure(self)
+	zone_placement = ZonePlacementService.new()
+	zone_placement.configure(self)
+	sink_demolish = SinkDemolishService.new()
+	sink_demolish.configure(self)
 	run_director = RunDirector.new()
 	run_director.name = "RunDirector"
 	add_child(run_director)
@@ -85,16 +95,36 @@ func _ready() -> void:
 	packet_system.configure(self)
 	transformer_system.configure(self)
 	upgrade_service.configure(self)
-	progression_system.configure(self, ProgressionDefaults.build_default_library())
+	var score_config := power_score_config
+	if score_config == null:
+		score_config = load("res://resources/run/power_score_config.tres") as PowerScoreConfig
+	progression_system.configure(self, ProgressionDefaults.build_default_library(), score_config)
 	sinks.configure(self)
 	sinks.delivery_completed.connect(progression_system.on_delivery_completed)
 	run_director.configure(self)
 	run_director.bind_startup(self)
+	var game_state = get_node_or_null("/root/GameState")
+	if game_state != null and not game_state.game_speed_changed.is_connected(_on_game_speed_changed):
+		game_state.game_speed_changed.connect(_on_game_speed_changed)
+		_on_game_speed_changed(game_state.game_speed)
 	var grid = get_node_or_null("/root/GridManager")
 	if grid != null:
 		grid.register_level_simulation(self)
 	_register_existing_infrastructure()
+	_bind_wire_flow_visual()
 	startup_ready.emit()
+
+
+func _bind_wire_flow_visual() -> void:
+	var tree := get_tree()
+	if tree == null or tree.root == null:
+		return
+	var main = tree.root.get_node_or_null("Main")
+	if main == null:
+		return
+	var flow_visual = main.get_node_or_null("WireFlowVisual")
+	if flow_visual != null and flow_visual.has_method("bind_simulation"):
+		flow_visual.bind_simulation(self)
 
 
 func _process(delta: float) -> void:
@@ -107,6 +137,20 @@ func _process(delta: float) -> void:
 	generator_system.advance(delta)
 	transformer_system.advance(delta)
 	packet_system.advance(delta)
+
+
+func _on_game_speed_changed(speed: int) -> void:
+	var paused: bool = speed == GameState.GameSpeed.PAUSED
+	set_simulation_paused(paused, "game_speed")
+	if run_director != null:
+		run_director.set_game_speed_paused(paused)
+
+
+func apply_game_speed_on_run_start() -> void:
+	var game_state = get_node_or_null("/root/GameState")
+	if game_state != null:
+		game_state.reset_game_speed()
+	_on_game_speed_changed(GameState.GameSpeed.NORMAL)
 
 
 ## Preview-only: returns false if split would orphan committed routes or packets.
@@ -392,6 +436,8 @@ func _register_sink_entity(node_id: int, entity: Entity) -> void:
 			registration_options["start_state"] = SinkState.State.SPAWN_ANIMATING
 			registration_options["spawn_animation_complete"] = false
 	sinks.register_sink(node_id, tier, initial_duration, registration_options)
+	if zone_placement != null:
+		zone_placement.apply_sink_spawn_zone(entity.grid_position, tier)
 
 
 func _register_transformer_entity(node_id: int, entity: Entity) -> void:

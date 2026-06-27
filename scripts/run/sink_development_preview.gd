@@ -10,7 +10,7 @@ var _sprite: Sprite2D
 
 
 func _ready() -> void:
-	VisualLayers.apply_wire_preview_root(self)
+	VisualLayers.apply_building_root(self)
 	_sprite = Sprite2D.new()
 	_sprite.name = "PreviewSprite"
 	add_child(_sprite)
@@ -19,12 +19,16 @@ func _ready() -> void:
 
 func configure(value_tier: int) -> void:
 	tier = maxi(1, mini(5, value_tier))
-	_refresh_visual()
+	if is_node_ready():
+		_refresh_visual()
+	else:
+		call_deferred("_refresh_visual")
 
 
 func _refresh_visual() -> void:
 	if _sprite == null:
 		return
 	TierVisuals.apply_sink_sprite(_sprite, tier)
-	_sprite.modulate = Color(0.55, 0.85, 1.0, 0.55)
-	_sprite.scale = Vector2(0.92, 0.92)
+	var tint := GlobalColours.tier_fill(tier)
+	tint.a = 0.55
+	_sprite.modulate = tint

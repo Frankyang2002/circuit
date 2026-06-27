@@ -63,21 +63,16 @@ func _run_inventory_preview_tests() -> void:
 		var draft = sim.placement.begin_draft(Vector3i(0, 0, 0))
 		_runner.assert_true(sim.placement.extend_draft(draft, Vector3i(1, 0, 0)), "IV1 first cell extends")
 		_runner.assert_true(sim.placement.extend_draft(draft, Vector3i(2, 0, 0)), "IV1 second cell extends at limit")
-		_runner.assert_false(sim.placement.extend_draft(draft, Vector3i(3, 0, 0)), "IV1 third cell blocked")
-		_runner.assert_eq(
-			sim.placement.last_rejection_code,
-			GraphOpResult.Code.INSUFFICIENT_WIRE,
-			"IV1 blocked code",
-		)
-		_runner.assert_eq(sim.placement.draft_wire_cost(draft), 2, "IV1 draft cost at limit")
+		_runner.assert_false(sim.placement.extend_draft(draft, Vector3i(3, 0, 0)), "IV1 third cell blocked by inventory")
+		_runner.assert_eq(sim.placement.last_rejection_code, GraphOpResult.Code.INSUFFICIENT_WIRE, "IV1 extend rejects inventory")
 
 		var preview_state: Dictionary = sim.placement.get_draft_preview_state(draft, Vector3i(3, 0, 0))
-		_runner.assert_true(preview_state.get("blocked_by_inventory", false), "IV2 preview blocked at limit")
-		_runner.assert_eq(preview_state["proposed_endpoint"], Vector3i.ZERO, "IV2 preview omits blocked endpoint")
+		_runner.assert_true(preview_state.get("blocked_by_inventory", false), "IV2 preview blocked by inventory")
+		_runner.assert_eq(preview_state["blocked_endpoint"], Vector3i(3, 0, 0), "IV2 preview marks blocked endpoint")
 
-		_runner.assert_true(sim.placement.extend_draft(draft, Vector3i(1, 0, 0)), "IV3 backtrack frees capacity")
+		_runner.assert_true(sim.placement.extend_draft(draft, Vector3i(1, 0, 0)), "IV3 backtrack still works")
 		_runner.assert_true(sim.placement.extend_draft(draft, Vector3i(2, 0, 0)), "IV3 re-extend after backtrack")
-		_runner.assert_false(sim.placement.extend_draft(draft, Vector3i(3, 0, 0)), "IV3 still blocked at limit")
+		_runner.assert_false(sim.placement.extend_draft(draft, Vector3i(3, 0, 0)), "IV3 extend past limit still blocked")
 
 		var sim_b = _harness(20)
 		var g = sim_b.graph.get_all_node_ids()[0]
@@ -119,9 +114,10 @@ func _run_inventory_preview_tests() -> void:
 		var reject = sim_c.placement.preview_commit(over_limit)
 		_runner.assert_result_not_null(reject, "IV5 over-limit preview returns result")
 		_runner.assert_false(reject.ok, "IV5 over-limit preview rejected")
-		_runner.assert_eq(reject.code, GraphOpResult.Code.INSUFFICIENT_WIRE, "IV5 over-limit code")
-		_runner.assert_eq(sim_c.placement.test_wire_inventory, 1, "IV5 inventory unchanged on reject")
-		_runner.assert_eq(sim_c.graph.get_all_edge_ids().size(), 0, "IV5 graph unchanged on reject")
+		_runner.assert_eq(reject.code, GraphOpResult.Code.INSUFFICIENT_WIRE, "IV5 over-limit preview code")
+		var commit = sim_c.placement.commit_draft(over_limit)
+		_runner.assert_false(commit.ok, "IV5 over-limit commit rejected")
+		_runner.assert_eq(sim_c.graph.get_all_edge_ids().size(), 0, "IV5 graph unchanged")
 	)
 
 

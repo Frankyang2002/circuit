@@ -2,20 +2,32 @@ extends CanvasLayer
 
 const PlacementRejection = preload("placement_rejection.gd")
 
+@export var show_debug_ui := false
+
 @onready var _label: Label = $Label
 
 
 func _ready() -> void:
 	layer = 100
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	if _label == null:
 		_label = Label.new()
 		_label.name = "Label"
 		add_child(_label)
 	_label.position = Vector2(8, 8)
 	_label.add_theme_font_size_override("font_size", 14)
+	_apply_visibility()
 
 
 func _process(_delta: float) -> void:
+	var game_state = get_node_or_null("/root/GameState")
+	if game_state != null:
+		show_debug_ui = game_state.show_debug_ui
+	if not show_debug_ui:
+		if _label.visible:
+			_label.visible = false
+		return
+	_label.visible = true
 	var sim = _get_sim()
 	var inventory := 0
 	if GameState != null:
@@ -42,6 +54,11 @@ func _process(_delta: float) -> void:
 		+ "last rejection: %s"
 		% rejection_code
 	)
+
+
+func _apply_visibility() -> void:
+	if _label != null:
+		_label.visible = show_debug_ui
 
 
 func _get_sim():

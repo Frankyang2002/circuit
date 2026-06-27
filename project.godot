@@ -16,15 +16,15 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="circuit"
 run/main_scene="uid://cflbbkprikxsb"
-config/features=PackedStringArray("4.6", "Forward Plus")
+config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 
 [autoload]
 
 GameState="*res://autoloader/GameState.gd"
 GridManager="*res://autoloader/GridManager.gd"
-GameManager="*res://autoloader/GameManager.gd"
 InputManager="*res://autoloader/InputManager.gd"
+GlobalColours="*uid://cafva4ksmbab3"
 
 [display]
 

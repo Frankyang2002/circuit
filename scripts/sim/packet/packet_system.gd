@@ -1124,11 +1124,45 @@ func _packet_world_position(packet: PacketRecord) -> Vector2:
 	var edge = _sim.graph.get_edge(packet.current_edge_id)
 	if edge == null:
 		return Vector2.ZERO
-	return PathInterpolator.position_along_path(
-		edge.get_grid_path(),
+	var path: Array[Vector3i] = edge.get_grid_path()
+	var edge_length: float = PathInterpolator.edge_length_cells(path)
+	var path_pos: Vector2 = PathInterpolator.position_along_path(
+		path,
 		packet.edge_progress,
 		_grid_to_world_callable(),
 	)
+	if edge_length <= 0.0:
+		return path_pos
+	if _is_packet_on_final_edge(packet) and packet.edge_progress >= edge_length - 0.35:
+		var sink_pos: Vector2 = _sink_world_position(packet.sink_node_id)
+		var blend: float = clampf(
+			(packet.edge_progress - (edge_length - 0.35)) / 0.35,
+			0.0,
+			1.0,
+		)
+		return path_pos.lerp(sink_pos, blend)
+	return path_pos
+
+
+func _is_packet_on_final_edge(packet: PacketRecord) -> bool:
+	if _sim == null or _sim.dispatcher == null:
+		return false
+	var route = _sim.dispatcher.get_route(packet.route_id)
+	if route == null:
+		return false
+	var edge_ids: Array[int] = route.get_edge_ids()
+	if edge_ids.is_empty():
+		return false
+	return packet.route_edge_index >= edge_ids.size() - 1
+
+
+func _sink_world_position(sink_node_id: int) -> Vector2:
+	if _sim == null or _sim.graph == null or sink_node_id <= 0:
+		return Vector2.ZERO
+	var node = _sim.graph.get_node(sink_node_id)
+	if node == null:
+		return Vector2.ZERO
+	return _grid_to_world_callable().call(node.get_anchor_cell())
 
 
 func _grid_to_world_callable() -> Callable:
@@ -1171,6 +1205,11 @@ func _update_visuals() -> void:
 			_binding.update_visual_position(
 				packet_id,
 				_packet_world_position(packet),
+			)
+		elif packet.state == PacketState.State.ARRIVED:
+			_binding.update_visual_position(
+				packet_id,
+				_sink_world_position(packet.sink_node_id),
 			)
 		elif packet.state in [
 			PacketState.State.WAITING_AT_TRANSFORMER,

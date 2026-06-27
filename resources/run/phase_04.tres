@@ -1,6 +1,6 @@
-[gd_resource type="Resource" script_class="SpawnPhaseConfig" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="SpawnPhaseConfig" format=3 uid="uid://b4783s1d474sn"]
 
-[ext_resource type="Script" path="res://scripts/run/spawn_phase_config.gd" id="1"]
+[ext_resource type="Script" uid="uid://bw8ipcojmcv0f" path="res://scripts/run/spawn_phase_config.gd" id="1"]
 
 [resource]
 script = ExtResource("1")
@@ -11,6 +11,6 @@ tier_1_weight = 0.35
 tier_2_weight = 0.25
 tier_3_weight = 0.2
 tier_4_weight = 0.2
-active_sink_cap = 12
+active_sink_cap = 100
 spawn_interval_min = 6.0
 spawn_interval_max = 11.0

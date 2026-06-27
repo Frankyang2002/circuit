@@ -44,7 +44,9 @@ var placement_mode: String = "none"
 var pending_transformer_direction: String = ""
 var pending_transformer_pair_tier: int = 0
 var pending_generator_tier: int = 0
+var pending_zone_tier: int = 0
 var speed_token_mode_active: bool = false
+var demolish_mode_active: bool = false
 
 var _fresh_inventory_initialized: bool = false
 
@@ -58,8 +60,8 @@ func configure(level_simulation) -> void:
 		inventory.inventory_changed.connect(_on_inventory_changed)
 
 
-func initialize_fresh_inventory(standard_wire: int, fast_wire: int = 0) -> void:
-	inventory.set_initial_values(standard_wire, fast_wire)
+func initialize_fresh_inventory(standard_wire: int) -> void:
+	inventory.set_initial_values(standard_wire)
 	_fresh_inventory_initialized = true
 	inventory.notify_inventory_changed()
 
@@ -67,32 +69,34 @@ func initialize_fresh_inventory(standard_wire: int, fast_wire: int = 0) -> void:
 func initialize_stage10_fresh_state() -> void:
 	if _fresh_inventory_initialized:
 		return
-	initialize_fresh_inventory(balance.starting_standard_wire_length, 0)
+	initialize_fresh_inventory(balance.starting_standard_wire_length)
 
 
 func restart_fresh_inventory() -> void:
 	_fresh_inventory_initialized = false
-	initialize_fresh_inventory(balance.starting_standard_wire_length, 0)
+	initialize_fresh_inventory(balance.starting_standard_wire_length)
 
 
 ## Clears upgrade state for a new run. Call set_starting_inventory after, not on load.
 func reset_for_run() -> void:
 	state = UpgradeState.new()
-	inventory.set_initial_values(0, 0)
+	inventory.set_initial_values(0)
 	candidate_sets_by_milestone_key.clear()
 	selected_upgrade_log.clear()
 	placement_mode = "none"
 	pending_transformer_direction = ""
 	pending_transformer_pair_tier = 0
 	pending_generator_tier = 0
+	pending_zone_tier = 0
 	speed_token_mode_active = false
+	demolish_mode_active = false
 	_fresh_inventory_initialized = false
 	modifiers.configure(state, balance, _sim.graph if _sim != null else null)
 	_application_service.configure(registry, state, inventory, balance, modifiers, _sim.graph if _sim != null else null)
 
 
-func set_starting_inventory(standard_wire: int, fast_wire: int = 0) -> void:
-	initialize_fresh_inventory(standard_wire, fast_wire)
+func set_starting_inventory(standard_wire: int) -> void:
+	initialize_fresh_inventory(standard_wire)
 
 
 ## Returns persisted candidate set; generates once per milestone_key (no reroll on reopen).
@@ -159,12 +163,13 @@ func resolve_reward_completed(entry) -> void:
 func get_upgrade_summary() -> Dictionary:
 	return {
 		"standard_wire_length": inventory.standard_wire_length,
-		"fast_wire_length": inventory.fast_wire_length,
 		"production_speed_tokens": inventory.production_speed_tokens,
 		"generator_tokens_by_tier": inventory.generator_tokens_by_tier.duplicate(),
 		"generic_step_up_tokens": inventory.generic_step_up_tokens,
 		"generic_step_down_tokens": inventory.generic_step_down_tokens,
 		"universal_generator_tokens": inventory.universal_generator_tokens,
+		"zone_tokens_by_tier": inventory.zone_tokens_by_tier.duplicate(),
+		"demolish_tokens": inventory.demolish_tokens,
 		"tier_duration_levels": state.tier_duration_level.duplicate(),
 		"tier_packet_speed_levels": state.tier_packet_speed_level.duplicate(),
 		"global_production_speed_level": state.global_production_speed_level,
@@ -175,14 +180,13 @@ func get_upgrade_summary() -> Dictionary:
 	}
 
 
-func get_wire_length_available(wire_type: int) -> int:
-	return inventory.get_wire_length(wire_type)
+func get_wire_length_available() -> int:
+	return inventory.get_wire_length()
 
 
 func get_inventory_slots() -> Array[Dictionary]:
 	var slots: Array[Dictionary] = []
 	_append_slot(slots, "wire_standard", inventory.standard_wire_length)
-	_append_slot(slots, "wire_fast", inventory.fast_wire_length)
 	for tier in EnergyTier.all_tiers():
 		var count: int = inventory.get_generator_token_count(tier)
 		if count > 0:
@@ -195,6 +199,12 @@ func get_inventory_slots() -> Array[Dictionary]:
 		_append_slot(slots, "universal_generator", inventory.universal_generator_tokens)
 	if inventory.production_speed_tokens > 0:
 		_append_slot(slots, "speed_token", inventory.production_speed_tokens)
+	if inventory.demolish_tokens > 0:
+		_append_slot(slots, "demolish", inventory.demolish_tokens)
+	for tier in EnergyTier.all_tiers():
+		var zone_count: int = inventory.get_zone_token_count(tier)
+		if zone_count > 0:
+			_append_slot(slots, "zone_t%d" % tier, zone_count)
 	return slots
 
 
@@ -204,7 +214,7 @@ func has_inventory_for_slot(slot_id: String) -> bool:
 
 func consume_inventory_for_slot(slot_id: String) -> bool:
 	match slot_id:
-		"wire_standard", "wire_fast":
+		"wire_standard":
 			return true
 		"transformer_up":
 			return inventory.consume_step_up_token()
@@ -214,16 +224,22 @@ func consume_inventory_for_slot(slot_id: String) -> bool:
 			return inventory.consume_universal_generator_token()
 		"speed_token":
 			return true
+		"demolish":
+			return inventory.consume_demolish_token()
 		_:
 			if slot_id.begins_with("generator_t"):
 				return inventory.consume_generator_token(int(slot_id.substr("generator_t".length())))
+			if slot_id.begins_with("zone_t"):
+				return inventory.consume_zone_token(int(slot_id.substr("zone_t".length())))
 	return false
 
 
 func refund_inventory_for_slot(slot_id: String) -> bool:
 	match slot_id:
-		"wire_standard", "wire_fast", "speed_token":
+		"wire_standard", "speed_token":
 			return true
+		"demolish":
+			return false
 		"transformer_up":
 			inventory.refund_step_up_token()
 			return true
@@ -237,18 +253,20 @@ func refund_inventory_for_slot(slot_id: String) -> bool:
 			if slot_id.begins_with("generator_t"):
 				inventory.refund_generator_token(int(slot_id.substr("generator_t".length())))
 				return true
+			if slot_id.begins_with("zone_t"):
+				return false
 	return false
 
 
 func begin_inventory_slot(slot_id: String) -> bool:
 	match slot_id:
 		"wire_standard":
-			return begin_wire_placement(0)
-		"wire_fast":
-			return begin_wire_placement(1)
+			return begin_wire_placement()
 		"speed_token":
 			begin_speed_token_mode()
 			return true
+		"demolish":
+			return begin_demolish_mode()
 		"transformer_up":
 			return begin_transformer_placement("up")
 		"transformer_down":
@@ -258,6 +276,8 @@ func begin_inventory_slot(slot_id: String) -> bool:
 		_:
 			if slot_id.begins_with("generator_t"):
 				return begin_generator_placement(int(slot_id.substr("generator_t".length())), false)
+			if slot_id.begins_with("zone_t"):
+				return begin_zone_placement(int(slot_id.substr("zone_t".length())))
 	return false
 
 
@@ -267,6 +287,12 @@ func is_building_slot(slot_id: String) -> bool:
 		or slot_id == "universal_generator"
 		or slot_id.begins_with("transformer_")
 	)
+
+
+func is_draggable_slot(slot_id: String) -> bool:
+	if slot_id == "wire_standard" or slot_id.begins_with("zone_t"):
+		return false
+	return has_inventory_for_slot(slot_id)
 
 
 func get_building_slot_id_for_mode() -> String:
@@ -283,6 +309,20 @@ func get_building_slot_id_for_mode() -> String:
 			return ""
 
 
+func is_zone_placement_mode() -> bool:
+	return placement_mode.begins_with("zone_t")
+
+
+func get_zone_slot_id_for_mode() -> String:
+	if placement_mode.begins_with("zone_t"):
+		return placement_mode
+	return ""
+
+
+func get_pending_zone_tier() -> int:
+	return pending_zone_tier
+
+
 func is_building_placement_mode() -> bool:
 	return not get_building_slot_id_for_mode().is_empty()
 
@@ -297,6 +337,7 @@ func _append_slot(slots: Array[Dictionary], slot_id: String, count: int) -> void
 		"description": InventoryCatalog.description_for_slot(slot_id),
 		"icon": InventoryCatalog.icon_for_slot(slot_id),
 		"is_building": is_building_slot(slot_id),
+		"is_draggable": is_draggable_slot(slot_id),
 	})
 
 
@@ -304,8 +345,6 @@ func _slot_count(slot_id: String) -> int:
 	match slot_id:
 		"wire_standard":
 			return inventory.standard_wire_length
-		"wire_fast":
-			return inventory.fast_wire_length
 		"transformer_up":
 			return inventory.generic_step_up_tokens
 		"transformer_down":
@@ -314,9 +353,13 @@ func _slot_count(slot_id: String) -> int:
 			return inventory.universal_generator_tokens
 		"speed_token":
 			return inventory.production_speed_tokens
+		"demolish":
+			return inventory.demolish_tokens
 		_:
 			if slot_id.begins_with("generator_t"):
 				return inventory.get_generator_token_count(int(slot_id.substr("generator_t".length())))
+			if slot_id.begins_with("zone_t"):
+				return inventory.get_zone_token_count(int(slot_id.substr("zone_t".length())))
 	return 0
 
 
@@ -326,33 +369,15 @@ func _apply_playfield_expansion_for_reward(entry) -> void:
 	var expansion: int = 0
 	match int(entry.reward_type):
 		RewardType.Type.MINOR:
-			expansion = 1
+			expansion = 0
 		RewardType.Type.MAJOR:
-			expansion = 5
+			expansion = 1
+		RewardType.Type.SUPER:
+			expansion = 3
 		_:
 			return
 	if _sim.has_method("expand_playfield"):
-		_sim.expand_playfield(expansion)
-
-
-func export_edge_wire_types() -> Dictionary:
-	var out: Dictionary = {}
-	if _sim == null or _sim.graph == null:
-		return out
-	for edge_id in _sim.graph.get_all_edge_ids():
-		var edge = _sim.graph.get_edge(edge_id)
-		if edge != null and edge.has_method("get_wire_type"):
-			out[str(edge_id)] = edge.get_wire_type()
-	return out
-
-
-func import_edge_wire_types(data: Dictionary) -> void:
-	if _sim == null or _sim.graph == null:
-		return
-	for key in data.keys():
-		var edge = _sim.graph.get_edge(int(key))
-		if edge != null and edge.has_method("set_wire_type"):
-			edge.set_wire_type(int(data[key]))
+		_sim.call_deferred("expand_playfield", expansion)
 
 
 func on_infrastructure_registered(node_id: int) -> void:
@@ -368,25 +393,59 @@ func begin_speed_token_mode() -> void:
 	if inventory.production_speed_tokens <= 0:
 		return
 	speed_token_mode_active = true
+	demolish_mode_active = false
 	placement_mode = "speed_token"
 	placement_mode_changed.emit(placement_mode)
 
 
+func begin_demolish_mode() -> bool:
+	if inventory.demolish_tokens <= 0:
+		return false
+	demolish_mode_active = true
+	speed_token_mode_active = false
+	pending_zone_tier = 0
+	pending_generator_tier = 0
+	pending_transformer_direction = ""
+	placement_mode = "demolish"
+	placement_mode_changed.emit(placement_mode)
+	return true
+
+
 func cancel_placement_mode() -> void:
 	speed_token_mode_active = false
+	demolish_mode_active = false
 	placement_mode = "none"
 	pending_transformer_direction = ""
 	pending_generator_tier = 0
+	pending_zone_tier = 0
 	placement_mode_changed.emit(placement_mode)
 
 
-func begin_wire_placement(wire_type: int) -> bool:
-	var available: int = inventory.get_wire_length(wire_type)
+func begin_zone_placement(tier: int) -> bool:
+	if not EnergyTier.is_valid(tier):
+		return false
+	if inventory.get_zone_token_count(tier) <= 0:
+		return false
+	pending_zone_tier = tier
+	pending_generator_tier = 0
+	pending_transformer_direction = ""
+	speed_token_mode_active = false
+	demolish_mode_active = false
+	placement_mode = "zone_t%d" % tier
+	placement_mode_changed.emit(placement_mode)
+	return true
+
+
+func begin_wire_placement() -> bool:
+	var available: int = inventory.standard_wire_length
 	if available <= 0 and not _sim.placement.placement_debug_free_wires:
 		return false
-	placement_mode = "fast_wire" if wire_type == 1 else "standard_wire"
-	if _sim != null and _sim.placement != null:
-		_sim.placement.draft_wire_type = wire_type
+	pending_zone_tier = 0
+	pending_generator_tier = 0
+	pending_transformer_direction = ""
+	speed_token_mode_active = false
+	demolish_mode_active = false
+	placement_mode = "standard_wire"
 	placement_mode_changed.emit(placement_mode)
 	return true
 
@@ -421,7 +480,65 @@ func set_transformer_pair_tier(tier: int) -> void:
 
 
 func try_apply_speed_token(node_id: int) -> Dictionary:
-	if not speed_token_mode_active or inventory.production_speed_tokens <= 0:
+	return try_apply_inventory_to_node("speed_token", node_id)
+
+
+func can_apply_inventory_to_cell(slot_id: String, cell: Vector3i) -> bool:
+	if _sim == null or not has_inventory_for_slot(slot_id):
+		return false
+	match slot_id:
+		"speed_token":
+			var node = _sim.graph.get_node_at_cell(cell) if _sim.graph != null else null
+			return node != null and _is_valid_speed_token_target(node.get_id())
+		"demolish":
+			var entity: Entity = _get_entity_at_cell(cell)
+			if entity == null or _sim.sink_demolish == null:
+				return false
+			return _sim.sink_demolish.can_demolish(entity)
+		"wire_standard":
+			return false
+		_:
+			if is_building_slot(slot_id):
+				if _sim.building_placement == null:
+					return false
+				return bool(_sim.building_placement.can_place_at(cell, slot_id).get("ok", false))
+			if slot_id.begins_with("zone_t"):
+				return false
+	return false
+
+
+func try_apply_inventory_to_cell(slot_id: String, cell: Vector3i) -> Dictionary:
+	if not can_apply_inventory_to_cell(slot_id, cell):
+		return {"ok": false, "reason": "invalid_target"}
+	match slot_id:
+		"speed_token":
+			var node = _sim.graph.get_node_at_cell(cell) if _sim.graph != null else null
+			if node == null:
+				return {"ok": false, "reason": "no_node"}
+			return try_apply_inventory_to_node(slot_id, node.get_id())
+		"demolish":
+			var entity: Entity = _get_entity_at_cell(cell)
+			if entity == null or _sim.sink_demolish == null:
+				return {"ok": false, "reason": "no_entity"}
+			var result: Dictionary = _sim.sink_demolish.try_demolish(entity)
+			if result.get("ok", false):
+				summary_changed.emit()
+				if not has_inventory_for_slot("demolish"):
+					cancel_placement_mode()
+			return result
+		_:
+			if is_building_slot(slot_id) and _sim.building_placement != null:
+				var result: Dictionary = _sim.building_placement.commit_place(cell, slot_id)
+				if result.get("ok", false):
+					cancel_placement_mode()
+				return result
+	return {"ok": false, "reason": "unsupported_slot"}
+
+
+func try_apply_inventory_to_node(slot_id: String, node_id: int) -> Dictionary:
+	if slot_id != "speed_token":
+		return {"ok": false, "reason": "unsupported_slot"}
+	if inventory.production_speed_tokens <= 0:
 		return {"ok": false, "reason": "no_tokens"}
 	if _sim == null:
 		return {"ok": false, "reason": "no_sim"}
@@ -438,6 +555,30 @@ func try_apply_speed_token(node_id: int) -> Dictionary:
 	if inventory.production_speed_tokens <= 0:
 		cancel_placement_mode()
 	return {"ok": true, "reason": ""}
+
+
+func can_apply_inventory_to_node(slot_id: String, node_id: int) -> bool:
+	if slot_id != "speed_token":
+		return false
+	if inventory.production_speed_tokens <= 0:
+		return false
+	if not _is_valid_speed_token_target(node_id):
+		return false
+	return state.get_local_speed_token_count(node_id) < balance.max_local_speed_tokens_per_building
+
+
+func _get_entity_at_cell(cell: Vector3i) -> Entity:
+	var grid = _get_grid_manager()
+	if grid == null:
+		return null
+	return grid.get_infrastructure(cell)
+
+
+func _get_grid_manager():
+	var tree = Engine.get_main_loop()
+	if tree is SceneTree:
+		return tree.root.get_node_or_null("GridManager")
+	return null
 
 
 func _is_valid_speed_token_target(node_id: int) -> bool:

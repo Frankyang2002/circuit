@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="PowerScoreConfig" format=3 uid="uid://b2x0255wd3ay4"]
+
+[ext_resource type="Script" uid="uid://mg1wr6mqhett" path="res://scripts/balance/power_score_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+power_score_values = {
+1: 1,
+2: 2,
+3: 4,
+4: 8,
+5: 12
+}

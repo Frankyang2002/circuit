@@ -6,7 +6,6 @@ class_name UpgradeToolsPanel
 
 @onready var summary_label: Label = $Panel/VBox/SummaryLabel
 @onready var standard_wire_button: Button = $Panel/VBox/StandardWireButton
-@onready var fast_wire_button: Button = $Panel/VBox/FastWireButton
 @onready var speed_token_button: Button = $Panel/VBox/SpeedTokenButton
 @onready var step_up_button: Button = $Panel/VBox/StepUpButton
 @onready var step_down_button: Button = $Panel/VBox/StepDownButton
@@ -20,8 +19,6 @@ func _ready() -> void:
 	layer = 12
 	if standard_wire_button != null:
 		standard_wire_button.pressed.connect(_on_standard_wire_pressed)
-	if fast_wire_button != null:
-		fast_wire_button.pressed.connect(_on_fast_wire_pressed)
 	if speed_token_button != null:
 		speed_token_button.pressed.connect(_on_speed_token_pressed)
 	if step_up_button != null:
@@ -54,10 +51,9 @@ func _refresh_summary() -> void:
 	var mode: String = String(summary.get("placement_mode", "none"))
 	var speed_mode: bool = bool(summary.get("speed_token_mode_active", false))
 	summary_label.text = (
-		"Std wire: %d | Fast wire: %d | Speed tokens: %d\n"
+		"Wire: %d | Speed tokens: %d\n"
 		% [
 			int(summary.get("standard_wire_length", 0)),
-			int(summary.get("fast_wire_length", 0)),
 			int(summary.get("production_speed_tokens", 0)),
 		]
 		+ "Mode: %s%s"
@@ -68,14 +64,7 @@ func _refresh_summary() -> void:
 func _on_standard_wire_pressed() -> void:
 	if _sim == null or _sim.upgrade_service == null:
 		return
-	_sim.upgrade_service.begin_wire_placement(0)
-	_refresh_summary()
-
-
-func _on_fast_wire_pressed() -> void:
-	if _sim == null or _sim.upgrade_service == null:
-		return
-	_sim.upgrade_service.begin_wire_placement(1)
+	_sim.upgrade_service.begin_wire_placement()
 	_refresh_summary()
 
 

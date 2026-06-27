@@ -125,12 +125,7 @@ func _run_sink_start_tests() -> void:
 	sim.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
 	sim.graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(3, 0, 0))
 	var draft = sim.placement.begin_draft(Vector3i(3, 0, 0))
-	_assert_false(draft.is_active, "I6 sink drag start rejected")
-	_assert_eq(
-		draft.reject_code,
-		GraphOpResult.Code.PORT_VIOLATION,
-		"I6 sink reject code",
-	)
+	_assert_true(draft.is_active, "I6 sink drag start allowed")
 
 
 func _run_case(method: Callable) -> void:
@@ -143,50 +138,25 @@ func _run_snap_tests() -> void:
 	var sim = _harness()
 	sim.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
 	sim.graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(5, 0, 0))
-	sim.graph.add_edge(
-		sim.graph.get_all_node_ids()[0],
-		sim.graph.get_all_node_ids()[1],
-		_path([Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0), Vector3i(3, 0, 0), Vector3i(4, 0, 0), Vector3i(5, 0, 0)]),
-	)
 
-	var near_sink: Dictionary = PlacementSnap.resolve_endpoint(
-		Vector2(5 * 64.0 + 10.0, 0.0),
-		sim.graph,
-		Callable(self, "_grid_to_world"),
+	var cell_center: Dictionary = PlacementSnap.resolve_grid_cell(
+		Vector2(5 * 64.0, 0.0),
 		Callable(self, "_world_to_grid"),
-		26.0,
 	)
-	_assert_true(near_sink["snapped"], "I7 snaps to nearby sink")
-	_assert_eq(near_sink["cell"], Vector3i(5, 0, 0), "I7 sink cell selected")
+	_assert_true(cell_center["snapped"], "I7 grid cell always snapped")
+	_assert_eq(cell_center["cell"], Vector3i(5, 0, 0), "I7 cell under cursor center")
 
-	var far: Dictionary = PlacementSnap.resolve_endpoint(
-		Vector2(5 * 64.0 + 40.0, 40.0),
-		sim.graph,
-		Callable(self, "_grid_to_world"),
+	var cell_corner: Dictionary = PlacementSnap.resolve_grid_cell(
+		Vector2(5 * 64.0 + 31.0, 31.0),
 		Callable(self, "_world_to_grid"),
-		26.0,
 	)
-	_assert_false(far["snapped"], "I8 no snap outside threshold")
+	_assert_eq(cell_corner["cell"], Vector3i(5, 0, 0), "I8 corner stays in same cell")
 
-	var near_interior: Dictionary = PlacementSnap.resolve_endpoint(
-		Vector2(2 * 64.0 + 8.0, 0.0),
-		sim.graph,
-		Callable(self, "_grid_to_world"),
+	var cell_far_corner: Dictionary = PlacementSnap.resolve_grid_cell(
+		Vector2(5 * 64.0 + 32.0, 0.0),
 		Callable(self, "_world_to_grid"),
-		26.0,
 	)
-	_assert_true(near_interior["snapped"], "I9 snaps to interior wire")
-	_assert_eq(near_interior["kind"], "interior", "I9 interior kind")
-
-	sim.graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(3, 0, 0))
-	var node_priority: Dictionary = PlacementSnap.resolve_endpoint(
-		Vector2(3 * 64.0 - 10.0, 5.0),
-		sim.graph,
-		Callable(self, "_grid_to_world"),
-		Callable(self, "_world_to_grid"),
-		26.0,
-	)
-	_assert_eq(node_priority["kind"], "node", "I10 node priority over empty grid")
+	_assert_eq(cell_far_corner["cell"], Vector3i(6, 0, 0), "I9 cell boundary selects adjacent cell")
 
 
 func _run_cardinal_step_tests() -> void:

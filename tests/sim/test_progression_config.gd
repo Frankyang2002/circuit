@@ -52,9 +52,7 @@ func _run_config_tests() -> void:
 		_runner.assert_eq(cycle1.super_target, 100, "PC2 cycle1 target")
 		_runner.assert_eq(cycle2.super_target, 250, "PC3 cycle2 target")
 
-		var c2_start: int = 0
-		for i in range(1, library.cycles.size()):
-			c2_start = library.cycles[i - 1].super_target
+		var c2_start: int = library.cycles[0].super_target if library.cycles.size() > 0 else 0
 		_runner.assert_eq(c2_start, 100, "PC4 cycle2 derived start")
 
 		var first_minor: int = ProgressionValidator.compute_milestone_threshold(

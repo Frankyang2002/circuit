@@ -80,7 +80,7 @@ Inventory preview tests: started=17 completed=17 failures=0
 [EdgeDeleted] selected_edge=1 removed_edges=[1, 2] inventory=10->14
 Orphan prune tests: started=24 completed=24 failures=0
 [DeleteSelection] cursor=(96.0, 0.0) cell=(2, 0, 0) selected_edge=2 selection_mode=segment distance=0.0 incident_edges=[2]
-[DeleteSelection] cursor=(32.0, 0.0) cell=(1, 0, 0) selected_edge=1 selection_mode=segment distance=0.0 incident_edges=[2, 1]
+[DeleteSelection] cursor=(32.0, 0.0) cell=(0, 0, 0) selected_edge=1 selection_mode=segment distance=0.0 incident_edges=[1]
 [DeleteSelection] cursor=(64.0, 8.0) cell=(1, 0, 0) selected_edge=2 selection_mode=segment distance=8.0 incident_edges=[2, 1]
 [SplitEdgeState] edge_id=1 from=1 to=4 path=[(0, 0, 0), (1, 0, 0)] interior_count=0 bound_wire_count=0 direct_connector=true graph_edge_exists=true
 [SplitEdgeState] edge_id=2 from=4 to=2 path=[(1, 0, 0), (2, 0, 0)] interior_count=0 bound_wire_count=0 direct_connector=true graph_edge_exists=true
@@ -129,22 +129,22 @@ Sink system tests: started=38 completed=38 failures=0
 [DispatchReserved] request=1 generator=1 route=1 score=2.33 edges=[1]
 [DemandCreated] request=1 sink=2 tier=BLUE deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=BLUE deadline=20.20
-[DispatchReserved] request=1 generator=1 route=1 score=3.17 edges=[1]
+[DispatchReserved] request=1 generator=1 route=1 score=4.17 edges=[1]
 [DemandCreated] request=1 sink=2 tier=CYAN deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=CYAN deadline=20.20
-[DispatchReserved] request=1 generator=1 route=1 score=4.11 edges=[1]
+[DispatchReserved] request=1 generator=1 route=1 score=6.11 edges=[1]
 [DemandCreated] request=1 sink=2 tier=ORANGE deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=ORANGE deadline=20.20
-[DispatchReserved] request=1 generator=1 route=1 score=5.08 edges=[1]
+[DispatchReserved] request=1 generator=1 route=1 score=8.08 edges=[1]
 [DemandCreated] request=1 sink=2 tier=RED deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=RED deadline=20.20
-[DispatchReserved] request=1 generator=1 route=1 score=6.07 edges=[1]
+[DispatchReserved] request=1 generator=1 route=1 score=10.07 edges=[1]
 [DemandCreated] request=1 sink=2 tier=GREEN deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=GREEN deadline=20.20
 [DispatchReserved] request=1 generator=1 route=1 score=2.33 edges=[1]
 [DemandCreated] request=1 sink=3 tier=BLUE deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=BLUE deadline=20.20
-[DispatchReserved] request=1 generator=1 route=1 score=3.33 edges=[1, 2]
+[DispatchReserved] request=1 generator=1 route=1 score=4.33 edges=[1, 2]
 [DemandCreated] request=1 sink=2 tier=GREEN deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=GREEN deadline=20.20
 [DispatchReserved] request=1 generator=1 route=1 score=2.67 edges=[1, 2]
@@ -174,7 +174,7 @@ Sink system tests: started=38 completed=38 failures=0
 [DispatchNoRoute] request=1 sink=2 tier=GREEN reason=no_generator_path
 [DemandCreated] request=1 sink=2 tier=RED deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=RED deadline=20.20
-[DispatchReserved] request=1 generator=1 route=1 score=6.07 edges=[1]
+[DispatchReserved] request=1 generator=1 route=1 score=10.07 edges=[1]
 [RouteInvalidated] request=1 route=1 reason=generator_tier_mismatch  deadline_unchanged=20.20
 [ProductionCancelled] job=1 request=1 reason=generator_tier_mismatch
 [DispatchNoRoute] request=1 sink=2 tier=RED reason=no_generator_path
@@ -192,7 +192,7 @@ Sink system tests: started=38 completed=38 failures=0
 [DispatchReserved] request=1 generator=1 route=1 score=2.33 edges=[1]
 [ProductionCancelled] job=1 request=1 reason=request_terminal
 [RouteCleaned] request=1 route=1 final_state=DELIVERED
-[DemandDelivered] request=1 sink=2 powered_for=15.00
+[DemandDelivered] request=1 sink=2 powered_for=10.00
 [DemandCreated] request=1 sink=2 tier=GREEN deadline=20.20
 [DemandCreated] request=1 sink=2 tier=GREEN deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=GREEN deadline=20.20
@@ -293,14 +293,14 @@ Demand dispatcher tests: started=55 completed=55 failures=0
 [ProductionStarted] job=1 request=1 generator=1 duration=2.00
 [ProductionCancelled] job=1 request=1 reason=request_terminal
 [RouteCleaned] request=1 route=1 final_state=DELIVERED
-[DemandDelivered] request=1 sink=2 powered_for=15.00
+[DemandDelivered] request=1 sink=2 powered_for=10.00
 [DemandCreated] request=1 sink=2 tier=GREEN deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=GREEN deadline=20.20
 [DispatchReserved] request=1 generator=1 route=1 score=2.67 edges=[1]
 [ProductionStarted] job=1 request=1 generator=1 duration=2.00
 [ProductionCancelled] job=1 request=1 reason=request_terminal
 [RouteCleaned] request=1 route=1 final_state=DELIVERED
-[DemandDelivered] request=1 sink=2 powered_for=15.00
+[DemandDelivered] request=1 sink=2 powered_for=10.00
 [DemandCreated] request=1 sink=2 tier=GREEN deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=GREEN deadline=20.20
 [DispatchReserved] request=1 generator=1 route=1 score=2.67 edges=[1]
@@ -308,7 +308,7 @@ Demand dispatcher tests: started=55 completed=55 failures=0
 [ProductionReady] job=1 request=1 generator=1 route=1
 [ProductionCancelled] job=1 request=1 reason=request_terminal
 [RouteCleaned] request=1 route=1 final_state=DELIVERED
-[DemandDelivered] request=1 sink=2 powered_for=15.00
+[DemandDelivered] request=1 sink=2 powered_for=10.00
 [DemandCreated] request=1 sink=2 tier=GREEN deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=GREEN deadline=20.20
 [DispatchReserved] request=1 generator=1 route=1 score=2.67 edges=[1]
@@ -340,8 +340,8 @@ Demand dispatcher tests: started=55 completed=55 failures=0
 [ProductionStarted] job=2 request=1 generator=1 duration=2.00
 [DemandCreated] request=1 sink=2 tier=CYAN deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=CYAN deadline=20.20
-[DispatchReserved] request=1 generator=1 route=1 score=4.22 edges=[1]
-[ProductionStarted] job=1 request=1 generator=1 duration=4.00
+[DispatchReserved] request=1 generator=1 route=1 score=6.22 edges=[1]
+[ProductionStarted] job=1 request=1 generator=1 duration=6.00
 [DemandCreated] request=1 sink=2 tier=GREEN deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=GREEN deadline=20.20
 [DispatchReserved] request=1 generator=1 route=1 score=2.67 edges=[1]
@@ -392,7 +392,7 @@ Generator system tests: started=55 completed=55 failures=0
 [PacketReleased] packet=1 request=1 generator=1 route=1 tier=GREEN
 [PacketArrived] packet=1 request=1 sink=2
 [RouteCleaned] request=1 route=1 final_state=DELIVERED
-[DemandDelivered] request=1 sink=2 powered_for=15.00
+[DemandDelivered] request=1 sink=2 powered_for=10.00
 [DemandCreated] request=1 sink=2 tier=GREEN deadline=20.20
 [DispatchNoRoute] request=1 sink=2 tier=GREEN reason=no_generator_path
 [SinkCritical] sink=2 request=1 remaining=0.00
@@ -573,7 +573,7 @@ Transformer system tests: started=6 completed=6 failures=0
 [TransformerReleased] job=1 packet=1 transformer=2 tier=2
 [PacketArrived] packet=1 request=1 sink=3
 [RouteCleaned] request=1 route=1 final_state=DELIVERED
-[DemandDelivered] request=1 sink=3 powered_for=15.00
+[DemandDelivered] request=1 sink=3 powered_for=10.00
 [DemandCreated] request=1 sink=3 tier=BLUE deadline=20.20
 [ProductionQueued] job=1 request=1 generator=1 tier=GREEN deadline=20.20
 [DispatchReserved] request=1 generator=1 route=1 score=2.50 edges=[1, 2]
@@ -586,7 +586,7 @@ Transformer integration tests: started=6 completed=6 failures=0
 Progression config tests: started=16 completed=16 failures=0
 Progression system tests: started=22 completed=22 failures=0
 Progression pause tests: started=20 completed=20 failures=0
-Progression bar math tests: started=24 completed=24 failures=0
+Progression bar math tests: started=26 completed=26 failures=0
 [DemandCreated] request=1 sink=1 tier=GREEN deadline=21.00
 [DemandDelivered] request=1 sink=1 powered_for=5.00
 [DemandCreated] request=2 sink=2 tier=BLUE deadline=22.00
@@ -604,6 +604,30 @@ Startup Stage 10 tests: started=34 completed=34 failures=0
 Run config Stage 11 tests: started=26 completed=26 failures=0
 Sink spawning Stage 11 tests: started=10 completed=10 failures=0
 Run state Stage 11 tests: started=24 completed=24 failures=0
-Run reset Stage 11 tests: started=19 completed=19 failures=3
+Run reset Stage 11 tests: started=19 completed=19 failures=0
+Run serialization Stage 11 tests: started=9 completed=9 failures=0
+Run UI Stage 11 tests: started=6 completed=6 failures=0
+Sink accessibility tests: started=15 completed=15 failures=0
+[DeletePreview] selected_edge=1 orphan_edges=[] all_removed_edges=[1]
+[EdgeDeleted] selected_edge=1 removed_edges=[1] inventory=20->23
+[DeletePreview] selected_edge=1 orphan_edges=[] all_removed_edges=[1]
+[EdgeDeleted] selected_edge=1 removed_edges=[1] inventory=20->23
+Wire refund tests: started=5 completed=5 failures=0
+[DemandCreated] request=1 sink=1 tier=GREEN deadline=20.00
+[DemandCreated] request=1 sink=3 tier=GREEN deadline=0.15
+[SinkCritical] sink=3 request=1 remaining=0.00
+[SinkFailed] sink=3 request=1
+[DemandCreated] request=1 sink=4 tier=GREEN deadline=25.00
+[DemandCreated] request=1 sink=1 tier=GREEN deadline=0.15
+[SinkCritical] sink=1 request=1 remaining=0.00
+[SinkFailed] sink=1 request=1
+[DemandCreated] request=1 sink=5 tier=GREEN deadline=0.15
+[SinkCritical] sink=5 request=1 remaining=0.00
+[SinkFailed] sink=5 request=1
+Sink development and state tests: started=29 completed=29 failures=0
+Total: started=855 completed=855 failures=0
 GridManager: starting grid initialization
 GridManager: grid initialized
+ERROR: 3 RID allocations of type 'PN13RendererDummy14TextureStorage12DummyTextureE' were leaked at exit.
+ERROR: 12 RID allocations of type 'PN18TextServerAdvanced22ShapedTextDataAdvancedE' were leaked at exit.
+ERROR: 1 RID allocations of type 'PN18TextServerAdvanced12FontAdvancedE' were leaked at exit.

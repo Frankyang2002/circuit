@@ -36,21 +36,17 @@ func apply(upgrade_id: String) -> Dictionary:
 
 	match def.effect_type:
 		UpgradeType.EffectType.WIRE_BUNDLE_STANDARD:
-			_inventory.grant_wire_length(0, _balance.standard_wire_bundle_amount)
-		UpgradeType.EffectType.WIRE_BUNDLE_FAST:
-			_inventory.grant_wire_length(1, _balance.fast_wire_bundle_amount)
+			_inventory.grant_wire_length(_inventory_amount_for(def))
 		UpgradeType.EffectType.PRODUCTION_SPEED_TOKEN:
-			_inventory.production_speed_tokens += 1
-			_inventory.inventory_changed.emit()
+			_inventory.grant_production_speed_tokens(_inventory_amount_for(def))
 		UpgradeType.EffectType.TIER_POWERED_DURATION:
 			_state.increment_tier_duration_level(def.tier)
 		UpgradeType.EffectType.TIER_PACKET_SPEED:
 			_state.increment_tier_packet_speed_level(def.tier)
 		UpgradeType.EffectType.GENERATOR_TOKEN:
-			_inventory.grant_generator_token(def.tier, 1)
+			_inventory.grant_generator_token(def.tier, _inventory_amount_for(def))
 		UpgradeType.EffectType.TRANSFORMER_PAIR:
-			# Grants one step-up and one step-down token atomically.
-			if not _inventory.grant_transformer_pair():
+			if not _grant_transformer_pairs(_inventory_amount_for(def)):
 				_rollback(snapshot_inventory, snapshot_state)
 				return {"ok": false, "reason": "pair_grant_failed"}
 		UpgradeType.EffectType.GLOBAL_PRODUCTION_SPEED:
@@ -58,8 +54,11 @@ func apply(upgrade_id: String) -> Dictionary:
 		UpgradeType.EffectType.GLOBAL_PACKET_SPEED:
 			_state.global_packet_speed_level += 1
 		UpgradeType.EffectType.UNIVERSAL_GENERATOR_TOKEN:
-			_inventory.universal_generator_tokens += 1
-			_inventory.inventory_changed.emit()
+			_inventory.grant_universal_generator_tokens(_inventory_amount_for(def))
+		UpgradeType.EffectType.ZONE_TOKEN:
+			_inventory.grant_zone_tokens(def.tier, _inventory_amount_for(def))
+		UpgradeType.EffectType.DEMOLISH_TOKEN:
+			_inventory.grant_demolish_tokens(_inventory_amount_for(def))
 		_:
 			_rollback(snapshot_inventory, snapshot_state)
 			return {"ok": false, "reason": "unsupported_effect"}
@@ -67,6 +66,36 @@ func apply(upgrade_id: String) -> Dictionary:
 	if _modifiers != null:
 		_modifiers.configure(_state, _balance, _graph)
 	return {"ok": true, "reason": ""}
+
+
+func _inventory_amount_for(def) -> int:
+	if def.inventory_amount > 0:
+		return def.inventory_amount
+	if _balance == null:
+		return 1
+	match def.effect_type:
+		UpgradeType.EffectType.WIRE_BUNDLE_STANDARD:
+			return maxi(1, _balance.standard_wire_bundle_amount)
+		UpgradeType.EffectType.PRODUCTION_SPEED_TOKEN:
+			return maxi(1, _balance.production_speed_tokens_per_reward)
+		UpgradeType.EffectType.DEMOLISH_TOKEN:
+			return maxi(1, _balance.demolish_tokens_per_reward)
+		UpgradeType.EffectType.GENERATOR_TOKEN:
+			return maxi(1, _balance.generator_tokens_per_reward)
+		UpgradeType.EffectType.TRANSFORMER_PAIR:
+			return maxi(1, _balance.transformer_pairs_per_reward)
+		UpgradeType.EffectType.UNIVERSAL_GENERATOR_TOKEN:
+			return maxi(1, _balance.universal_generator_tokens_per_reward)
+		UpgradeType.EffectType.ZONE_TOKEN:
+			return maxi(1, _balance.zone_tokens_per_reward)
+	return 1
+
+
+func _grant_transformer_pairs(pair_count: int) -> bool:
+	for _i in range(maxi(1, pair_count)):
+		if not _inventory.grant_transformer_pair():
+			return false
+	return true
 
 
 func _is_maxed(def) -> bool:

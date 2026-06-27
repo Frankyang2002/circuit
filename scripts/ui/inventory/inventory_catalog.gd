@@ -2,7 +2,7 @@ extends RefCounted
 class_name InventoryCatalog
 
 const EnergyTier = preload("../../sim/energy/energy_tier.gd")
-const TierVisuals = preload("../../visual/tier_visuals.gd")
+const UpgradeIcons = preload("../../visual/upgrade_icons.gd")
 
 const SHAPE_NAMES: Dictionary = {
 	1: "circle",
@@ -19,10 +19,8 @@ static func generator_description(tier: int) -> String:
 	return "%s generator: creates %s %s power." % [color_name, color_name.to_lower(), shape_name]
 
 
-static func wire_description(wire_type: int) -> String:
-	if wire_type == 1:
-		return "Fast wire: packets travel 50% faster along this path."
-	return "Standard wire: connect buildings with basic conductive paths."
+static func wire_description() -> String:
+	return "Wire: connect buildings with conductive paths."
 
 
 static func transformer_description(is_up: bool) -> String:
@@ -39,12 +37,22 @@ static func speed_token_description() -> String:
 	return "Speed token: click a generator or transformer to boost production 20%."
 
 
+static func demolish_description() -> String:
+	return "Demolish token: click a sink to remove it, including failed sinks."
+
+
+static func zone_description(tier: int) -> String:
+	var color_name: String = _color_name(tier)
+	return "%s zone: drag a rectangle on the grid. Only %s sinks spawn on zoned tiles. Replace-only, no refund." % [
+		color_name,
+		color_name.to_lower(),
+	]
+
+
 static func display_name_for_slot(slot_id: String) -> String:
 	match slot_id:
 		"wire_standard":
-			return "Standard Wire"
-		"wire_fast":
-			return "Fast Wire"
+			return "Wire"
 		"universal_generator":
 			return "Universal Generator"
 		"transformer_up":
@@ -53,19 +61,22 @@ static func display_name_for_slot(slot_id: String) -> String:
 			return "Step-Down Transformer"
 		"speed_token":
 			return "Speed Token"
+		"demolish":
+			return "Demolish Token"
 		_:
 			if slot_id.begins_with("generator_t"):
 				var tier: int = int(slot_id.substr("generator_t".length()))
 				return "%s Generator" % _color_name(tier)
+			if slot_id.begins_with("zone_t"):
+				var zone_tier: int = int(slot_id.substr("zone_t".length()))
+				return "%s Zone" % _color_name(zone_tier)
 	return slot_id
 
 
 static func description_for_slot(slot_id: String) -> String:
 	match slot_id:
 		"wire_standard":
-			return wire_description(0)
-		"wire_fast":
-			return wire_description(1)
+			return wire_description()
 		"universal_generator":
 			return universal_generator_description()
 		"transformer_up":
@@ -74,38 +85,38 @@ static func description_for_slot(slot_id: String) -> String:
 			return transformer_description(false)
 		"speed_token":
 			return speed_token_description()
+		"demolish":
+			return demolish_description()
 		_:
 			if slot_id.begins_with("generator_t"):
 				return generator_description(int(slot_id.substr("generator_t".length())))
+			if slot_id.begins_with("zone_t"):
+				return zone_description(int(slot_id.substr("zone_t".length())))
 	return ""
 
 
 static func icon_for_slot(slot_id: String) -> Texture2D:
 	match slot_id:
-		"wire_standard", "wire_fast":
-			return _wire_icon()
+		"wire_standard":
+			return UpgradeIcons.wire_icon()
 		"universal_generator":
-			return preload("res://assets/universal_generator/universal_generator.png")
+			return UpgradeIcons.universal_generator_icon()
 		"transformer_up":
-			return TierVisuals.transformer_texture(true)
+			return UpgradeIcons.transformer_up_icon()
 		"transformer_down":
-			return TierVisuals.transformer_texture(false)
+			return UpgradeIcons.transformer_down_icon()
 		"speed_token":
-			return _speed_token_icon()
+			return UpgradeIcons.token_icon()
+		"demolish":
+			return UpgradeIcons.demolish_icon()
 		_:
 			if slot_id.begins_with("generator_t"):
-				return TierVisuals.generator_texture(int(slot_id.substr("generator_t".length())))
+				return UpgradeIcons.generator_icon(int(slot_id.substr("generator_t".length())))
+			if slot_id.begins_with("zone_t"):
+				return UpgradeIcons.zone_icon(int(slot_id.substr("zone_t".length())))
 	return null
 
 
 static func _color_name(tier: int) -> String:
 	var raw: String = EnergyTier.debug_name(tier)
 	return raw.substr(0, 1) + raw.substr(1).to_lower()
-
-
-static func _wire_icon() -> Texture2D:
-	return preload("res://assets/circle/circle_generator.png")
-
-
-static func _speed_token_icon() -> Texture2D:
-	return preload("res://assets/triangle/triangle_generator.png")

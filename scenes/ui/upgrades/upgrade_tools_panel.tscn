@@ -13,7 +13,7 @@ anchor_right = 1.0
 offset_left = -260.0
 offset_top = 8.0
 offset_right = -8.0
-offset_bottom = 280.0
+offset_bottom = 240.0
 
 [node name="VBox" type="VBoxContainer" parent="Panel"]
 layout_mode = 2
@@ -26,11 +26,7 @@ text = "Upgrade tools"
 
 [node name="StandardWireButton" type="Button" parent="Panel/VBox"]
 layout_mode = 2
-text = "Place standard wire"
-
-[node name="FastWireButton" type="Button" parent="Panel/VBox"]
-layout_mode = 2
-text = "Place fast wire"
+text = "Place wire"
 
 [node name="SpeedTokenButton" type="Button" parent="Panel/VBox"]
 layout_mode = 2

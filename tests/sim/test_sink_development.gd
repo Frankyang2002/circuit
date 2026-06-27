@@ -55,7 +55,7 @@ func _run_development_tests() -> void:
 	_runner.run_case("development_reserves_location", func() -> void:
 		var sim = _sim_stub([Vector3i(3, 0, 0)])
 		var development = SinkDevelopmentSystem.new()
-		development.configure(sim, config)
+		development.configure(sim, config, 9, 5)
 		var development_id = development.begin_sink_development(Vector3i(-3, 0, 0), 1, 2.0)
 		_runner.assert_true(development_id > 0, "SD1 development started")
 		_runner.assert_true(development.get_reserved_cells().has(Vector3i(-3, 0, 0)), "SD1 reserved cell")
@@ -64,11 +64,11 @@ func _run_development_tests() -> void:
 	_runner.run_case("development_serializes", func() -> void:
 		var sim = _sim_stub([Vector3i(3, 0, 0)])
 		var development = SinkDevelopmentSystem.new()
-		development.configure(sim, config)
+		development.configure(sim, config, 9, 5)
 		development.begin_sink_development(Vector3i(-3, 0, 0), 2, 2.5)
 		var data = development.to_dictionary()
 		var restored = SinkDevelopmentSystem.new()
-		restored.configure(sim, config)
+		restored.configure(sim, config, 9, 5)
 		restored.load_from_dictionary(data)
 		_runner.assert_eq(restored.get_reserved_cells_vector3().size(), 1, "SD2 restored one development")
 	)
@@ -76,7 +76,7 @@ func _run_development_tests() -> void:
 	_runner.run_case("paused_development_does_not_tick", func() -> void:
 		var sim = _sim_stub([Vector3i(3, 0, 0)])
 		var development = SinkDevelopmentSystem.new()
-		development.configure(sim, config)
+		development.configure(sim, config, 9, 5)
 		var development_id = development.begin_sink_development(Vector3i(-3, 0, 0), 1, 1.0)
 		development.paused = true
 		development.advance(2.0)
@@ -147,7 +147,7 @@ func _run_sink_state_tests() -> void:
 		sinks.advance(0.1)
 		_runner.assert_eq(int(sinks.get_runtime_state(1).state), int(SinkState.State.FAILED), "SSU6 first failed")
 		sinks.register_sink(2, 1, 5.0)
-		_runner.assert_eq(sinks.get_non_failed_sink_count(), 1, "SSU6 one active after failure")
+		_runner.assert_eq(int(sinks.get_dead_sink_count()), 1, "SSU6 one dead sink")
 	)
 
 	_runner.run_case("failed_state_serializes", func() -> void:

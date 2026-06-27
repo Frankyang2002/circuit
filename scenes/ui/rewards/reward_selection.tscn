@@ -1,39 +1,207 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://c13v2sakut1ku"]
 
-[ext_resource type="Script" path="res://scenes/ui/rewards/reward_selection.gd" id="1"]
+[ext_resource type="Script" uid="uid://cmkpl87cb1t3c" path="res://scenes/ui/rewards/reward_selection.gd" id="1"]
 
-[node name="RewardSelection" type="CanvasLayer"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_column"]
+bg_color = Color(0.1, 0.12, 0.18, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.28, 0.38, 0.55, 1)
+
+[node name="RewardSelection" type="CanvasLayer" unique_id=1310691572]
 layer = 20
 script = ExtResource("1")
 
-[node name="Panel" type="PanelContainer" parent="."]
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -180.0
-offset_top = -120.0
-offset_right = 180.0
-offset_bottom = 120.0
+[node name="Root" type="Control" parent="." unique_id=1762859118]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
-[node name="VBox" type="VBoxContainer" parent="Panel"]
-layout_mode = 2
-theme_override_constants/separation = 12
+[node name="DimOverlay" type="ColorRect" parent="Root" unique_id=396615437]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.02, 0.03, 0.06, 0.72)
 
-[node name="TitleLabel" type="Label" parent="Panel/VBox"]
-layout_mode = 2
+[node name="TitleLabel" type="Label" parent="Root" unique_id=974857169]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 48.0
+offset_bottom = 88.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(0.86, 0.9, 0.96, 1)
+theme_override_font_sizes/font_size = 28
 text = "Minor Reward"
 horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="Choice1" type="Button" parent="Panel/VBox"]
-layout_mode = 2
-text = "Placeholder A"
+[node name="ColumnsRow" type="HBoxContainer" parent="Root" unique_id=293504198]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = 96.0
+offset_right = -24.0
+offset_bottom = -24.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 16
 
-[node name="Choice2" type="Button" parent="Panel/VBox"]
+[node name="Column0" type="PanelContainer" parent="Root/ColumnsRow" unique_id=381765277]
 layout_mode = 2
-text = "Placeholder B"
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_column")
 
-[node name="Choice3" type="Button" parent="Panel/VBox"]
+[node name="Margin" type="MarginContainer" parent="Root/ColumnsRow/Column0" unique_id=1484084948]
 layout_mode = 2
-text = "Placeholder C"
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="VBox" type="VBoxContainer" parent="Root/ColumnsRow/Column0/Margin" unique_id=1338728598]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+alignment = 1
+
+[node name="NameLabel" type="Label" parent="Root/ColumnsRow/Column0/Margin/VBox" unique_id=1627248983]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.9, 0.94, 1, 1)
+theme_override_font_sizes/font_size = 22
+text = "Reward A"
+horizontal_alignment = 1
+vertical_alignment = 2
+autowrap_mode = 2
+
+[node name="Icon" type="TextureRect" parent="Root/ColumnsRow/Column0/Margin/VBox" unique_id=1910966956]
+custom_minimum_size = Vector2(96, 96)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 6
+expand_mode = 1
+stretch_mode = 5
+
+[node name="DescLabel" type="Label" parent="Root/ColumnsRow/Column0/Margin/VBox" unique_id=626509353]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.72, 0.78, 0.88, 1)
+theme_override_font_sizes/font_size = 16
+text = "Description"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="Column1" type="PanelContainer" parent="Root/ColumnsRow" unique_id=242809746]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_column")
+
+[node name="Margin" type="MarginContainer" parent="Root/ColumnsRow/Column1" unique_id=418514586]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="VBox" type="VBoxContainer" parent="Root/ColumnsRow/Column1/Margin" unique_id=1972795679]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+alignment = 1
+
+[node name="NameLabel" type="Label" parent="Root/ColumnsRow/Column1/Margin/VBox" unique_id=1979622985]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.9, 0.94, 1, 1)
+theme_override_font_sizes/font_size = 22
+text = "Reward B"
+horizontal_alignment = 1
+vertical_alignment = 2
+autowrap_mode = 2
+
+[node name="Icon" type="TextureRect" parent="Root/ColumnsRow/Column1/Margin/VBox" unique_id=969329786]
+custom_minimum_size = Vector2(96, 96)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 6
+expand_mode = 1
+stretch_mode = 5
+
+[node name="DescLabel" type="Label" parent="Root/ColumnsRow/Column1/Margin/VBox" unique_id=121790976]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.72, 0.78, 0.88, 1)
+theme_override_font_sizes/font_size = 16
+text = "Description"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="Column2" type="PanelContainer" parent="Root/ColumnsRow" unique_id=388372185]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_column")
+
+[node name="Margin" type="MarginContainer" parent="Root/ColumnsRow/Column2" unique_id=1598821603]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="VBox" type="VBoxContainer" parent="Root/ColumnsRow/Column2/Margin" unique_id=1186589978]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+alignment = 1
+
+[node name="NameLabel" type="Label" parent="Root/ColumnsRow/Column2/Margin/VBox" unique_id=1419996356]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.9, 0.94, 1, 1)
+theme_override_font_sizes/font_size = 22
+text = "Reward C"
+horizontal_alignment = 1
+vertical_alignment = 2
+autowrap_mode = 2
+
+[node name="Icon" type="TextureRect" parent="Root/ColumnsRow/Column2/Margin/VBox" unique_id=1043224178]
+custom_minimum_size = Vector2(96, 96)
+layout_mode = 2
+size_flags_horizontal = 4
+size_flags_vertical = 6
+expand_mode = 1
+stretch_mode = 5
+
+[node name="DescLabel" type="Label" parent="Root/ColumnsRow/Column2/Margin/VBox" unique_id=948377487]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.72, 0.78, 0.88, 1)
+theme_override_font_sizes/font_size = 16
+text = "Description"
+horizontal_alignment = 1
+autowrap_mode = 2

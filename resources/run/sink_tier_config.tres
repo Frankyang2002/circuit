@@ -1,0 +1,7 @@
+[gd_resource type="Resource" script_class="SinkTierConfig" format=3 uid="uid://cfrd2f0otxorp"]
+
+[ext_resource type="Script" uid="uid://82x4c26e033g" path="res://scripts/sim/sink/sink_tier_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+energy_required_for_upgrade = Array[float]([10.0, 20.0])

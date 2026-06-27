@@ -6,7 +6,6 @@ const TierVisuals = preload("../../../scripts/visual/tier_visuals.gd")
 
 var input_tier: int = 1
 var output_tier: int = 2
-var power: Power
 
 @onready var sprite: Sprite2D = $Sprite2D
 @onready var label: Label = get_node_or_null("Label")
@@ -43,15 +42,6 @@ func _process(delta: float) -> void:
 	_refresh_debug_label()
 
 
-func transform_power() -> void:
-	if power != null:
-		power.tier = output_tier
-
-
-func can_input(input_power: Power) -> bool:
-	return input_power.tier == input_tier
-
-
 func set_transformation(new_input_tier: int, new_output_tier: int) -> void:
 	input_tier = new_input_tier
 	output_tier = new_output_tier
@@ -70,6 +60,10 @@ func bind_simulation_proxy(simulation, node_id: int) -> void:
 func _refresh_debug_label() -> void:
 	if label == null:
 		return
+	if not _debug_labels_enabled():
+		label.visible = false
+		return
+	label.visible = true
 	if _sim == null or _transformer_node_id <= 0:
 		label.text = "%d→%d" % [input_tier, output_tier]
 		return
@@ -89,6 +83,11 @@ func _refresh_debug_label() -> void:
 		remaining,
 		buffer_length,
 	]
+
+
+func _debug_labels_enabled() -> bool:
+	var game_state = get_node_or_null("/root/GameState")
+	return game_state != null and game_state.show_debug_ui
 
 
 func _update_sprite() -> void:

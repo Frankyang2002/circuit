@@ -193,6 +193,31 @@ func get_ready_release_candidates() -> Array[Dictionary]:
 	return candidates
 
 
+func get_primary_producing_job(generator_node_id: int) -> ProductionJob:
+	var queue_state: GeneratorQueueState = _queues.get(generator_node_id)
+	if queue_state == null:
+		return null
+	for slot_index in range(queue_state.active_slot_job_ids.size()):
+		var job_id: int = queue_state.active_slot_job_ids[slot_index]
+		if job_id <= 0:
+			continue
+		var job: ProductionJob = _jobs.get(job_id)
+		if job == null:
+			continue
+		if job.get_state() == ProductionJobState.State.PRODUCING:
+			return job
+	return null
+
+
+func get_production_progress(job: ProductionJob) -> float:
+	if job == null:
+		return 0.0
+	var duration: float = job.get_production_duration()
+	if duration <= 0.0:
+		return 1.0
+	return clampf(1.0 - (job.get_production_remaining() / duration), 0.0, 1.0)
+
+
 func get_debug_state(generator_node_id: int) -> Dictionary:
 	var runtime = _sim.generators.get_runtime(generator_node_id) if _sim != null else null
 	var queue_state: GeneratorQueueState = _queues.get(generator_node_id)

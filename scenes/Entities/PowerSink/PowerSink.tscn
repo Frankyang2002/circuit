@@ -5,14 +5,19 @@
 [node name="PowerSink" type="Node2D" unique_id=1112436224]
 script = ExtResource("1_66pgd")
 
+[node name="DemandIndicatorAnchor" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 0
+offset_top = -46.0
+offset_bottom = -46.0
+
+[node name="DemandIndicators" type="HBoxContainer" parent="DemandIndicatorAnchor"]
+layout_mode = 0
+offset_right = 16.0
+offset_bottom = 16.0
+theme_override_constants/separation = 4
+alignment = 1
+
 [node name="VisualRoot" type="Node2D" parent="."]
 
 [node name="Sprite2D" type="Sprite2D" parent="VisualRoot" unique_id=288189490]
-
-[node name="Label" type="Label" parent="." unique_id=1023194871]
-offset_left = -24.0
-offset_top = -40.0
-offset_right = 80.0
-offset_bottom = -20.0
-theme_override_font_sizes/font_size = 10
-text = "sink"

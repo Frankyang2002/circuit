@@ -9,6 +9,7 @@ var SinkState
 var DemandRequestState
 var SimRandom
 var SinkTimingConfig
+var SinkTierConfig
 
 
 func run_all() -> Dictionary:
@@ -21,6 +22,7 @@ func run_all() -> Dictionary:
 
 	_run_sink_lifecycle_tests()
 	_run_additional_stage3_tests()
+	_run_sink_visual_tier_tests()
 	_runner.summary("Sink system tests")
 	return _result()
 
@@ -44,12 +46,23 @@ func _load_scripts() -> void:
 	DemandRequestState = load(demand_dir.path_join("demand_request_state.gd"))
 	SimRandom = load(sim_dir.path_join("sim_random.gd"))
 	SinkTimingConfig = load(sink_dir.path_join("sink_timing_config.gd"))
+	SinkTierConfig = load(sink_dir.path_join("sink_tier_config.gd"))
+
+
+func _make_tier_config() -> Resource:
+	var cfg = SinkTierConfig.new()
+	cfg.energy_per_delivery = 1.0
+	cfg.energy_required_for_upgrade = [3.0, 6.0]
+	cfg.power_reserve_required = [0.0, 2.0, 4.0]
+	cfg.powered_duration_by_visual_tier = [10.0, 15.0, 22.0]
+	return cfg
 
 
 func _make_system(seed_value: int = -1):
 	var sinks = SinkSystem.new()
 	sinks.timing = SinkTimingConfig.new()
 	sinks.timing.powered_duration = 10.0
+	sinks.tier_config = _make_tier_config()
 	sinks.timing.initial_duration_jitter_fraction = 0.2
 	sinks.timing.failure_countdown = 8.0
 	sinks.timing.critical_threshold = 3.0
@@ -112,7 +125,7 @@ func _run_sink_lifecycle_tests() -> void:
 		_runner.assert_eq(sinks_deliver.get_runtime_state(6).state, SinkState.State.POWERED, "SK10 returns powered")
 		_runner.assert_eq(
 			sinks_deliver.get_runtime_state(6).powered_remaining,
-			sinks_deliver.timing.powered_duration,
+			sinks_deliver.tier_config.get_powered_duration(1),
 			"SK11 fixed duration after delivery",
 		)
 		_runner.assert_eq(sinks_deliver.get_request(deliver_id).state, DemandRequestState.State.DELIVERED, "SK12 delivered state")
@@ -191,7 +204,7 @@ func _run_additional_stage3_tests() -> void:
 		sinks.debug_deliver_request(request_id)
 		_runner.assert_eq(
 			sinks.get_runtime_state(1).powered_remaining,
-			sinks.timing.powered_duration,
+			sinks.tier_config.get_powered_duration(1),
 			"EX2 fixed duration after delivery",
 		)
 
@@ -232,4 +245,24 @@ func _run_additional_stage3_tests() -> void:
 		sinks_scale.time_scale = 3.0
 		sinks_scale.advance(2.0)
 		_runner.assert_eq(sinks_scale.get_sim_time(), 6.0, "EX5 time scale applied exactly once")
+	)
+
+
+func _run_sink_visual_tier_tests() -> void:
+	_runner.run_case("sink_visual_tiers", func() -> void:
+		var sinks = _make_system()
+		sinks.register_sink(1, 1, 1.0)
+		sinks.advance(1.0)
+		var runtime = sinks.get_runtime_state(1)
+		_runner.assert_eq(runtime.visual_tier, 1, "VT1 starts at visual tier 1")
+
+		for i in range(3):
+			runtime = sinks.get_runtime_state(1)
+			if runtime.state == SinkState.State.POWERED:
+				sinks.advance(runtime.powered_remaining)
+			var request_id: int = sinks.get_active_request_id(1)
+			_runner.assert_true(sinks.debug_deliver_request(request_id), "VT2 delivery %d" % i)
+		_runner.assert_eq(runtime.visual_tier, 2, "VT3 upgrades to tier 2 after 3 deliveries")
+		_runner.assert_eq(runtime.stored_energy, 3.0, "VT3 stored energy")
+		_runner.assert_eq(runtime.state, SinkState.State.POWERED, "VT4 powered after final delivery")
 	)
