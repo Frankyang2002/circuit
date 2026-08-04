@@ -15,19 +15,26 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="circuit"
-run/main_scene="uid://cflbbkprikxsb"
+run/main_scene="res://scenes/menu/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 
 [autoload]
 
 GameState="*res://autoloader/GameState.gd"
+GlobalColours="*res://autoloader/GlobalColours.gd"
+MapRuntime="*res://autoloader/MapRuntime.gd"
+MapTerrainColours="*res://autoloader/MapTerrainColours.gd"
 GridManager="*res://autoloader/GridManager.gd"
 InputManager="*res://autoloader/InputManager.gd"
-GlobalColours="*uid://cafva4ksmbab3"
+SceneManager="*res://autoloader/SceneManager.gd"
 
 [display]
 
 window/size/viewport_width=1920
 window/size/viewport_height=1080
 window/stretch/mode="viewport"
+
+[gui]
+
+theme/custom_font="uid://cwfnwv020qqm7"

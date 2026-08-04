@@ -1,0 +1,32 @@
+[gd_scene load_steps=7 format=3 uid="uid://map_root_scene"]
+
+[ext_resource type="Script" path="res://scripts/map/map_root.gd" id="1_root"]
+[ext_resource type="Script" path="res://scripts/map/outside_background.gd" id="2_outside"]
+[ext_resource type="Script" path="res://scripts/map/playable_ground_visual.gd" id="3_ground"]
+[ext_resource type="Script" path="res://scripts/map/river_visual_layer.gd" id="4_river"]
+[ext_resource type="Script" path="res://scripts/map/grid_overlay.gd" id="5_grid"]
+[ext_resource type="Script" path="res://scripts/map/map_debug_overlay.gd" id="6_debug"]
+
+[node name="MapRoot" type="Node2D"]
+script = ExtResource("1_root")
+
+[node name="OutsideBackground" type="Node2D" parent="."]
+script = ExtResource("2_outside")
+
+[node name="PlayableGround" type="Node2D" parent="."]
+script = ExtResource("3_ground")
+
+[node name="RiverVisualLayer" type="Node2D" parent="."]
+script = ExtResource("4_river")
+
+[node name="RiverGameplayLayer" type="Node2D" parent="."]
+
+[node name="ZoneGameplayLayer" type="Node2D" parent="."]
+
+[node name="StartingEntityMarkers" type="Node2D" parent="."]
+
+[node name="GridOverlay" type="Node2D" parent="."]
+script = ExtResource("5_grid")
+
+[node name="DebugOverlay" type="Node2D" parent="."]
+script = ExtResource("6_debug")

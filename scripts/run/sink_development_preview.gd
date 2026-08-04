@@ -10,6 +10,7 @@ var _sprite: Sprite2D
 
 
 func _ready() -> void:
+	add_to_group("sink_development_preview")
 	VisualLayers.apply_building_root(self)
 	_sprite = Sprite2D.new()
 	_sprite.name = "PreviewSprite"

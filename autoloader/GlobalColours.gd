@@ -1,15 +1,15 @@
 extends Node
 
 ## Wire visuals (neutral / fast / preview).
-const WIRE_CORE := Color("333333ff")
+const WIRE_CORE := Color("#251833")
 const WIRE_FAST_CORE := Color("#FFD54F")
-const WIRE_SHEATH := Color("000000ff")
+const WIRE_SHEATH := Color("#0C0A1C")
 const WIRE_FLOW_PELLET := Color("#FFD54F")
 const WIRE_PREVIEW_VALID := Color("#A8D66D")
 const WIRE_PREVIEW_INVALID := Color("#FF5A36")
 
-const ZONE_FILL_ALPHA := 0.45
-const ZONE_OUTLINE_ALPHA := 0.85
+const ZONE_FILL_ALPHA := 0.55
+const ZONE_OUTLINE_ALPHA := 0.9
 const ZONE_PREVIEW_FILL_ALPHA := 0.35
 const ZONE_PREVIEW_OUTLINE_ALPHA := 0.9
 

@@ -28,6 +28,7 @@ const UpgradeService = preload("../upgrades/upgrade_service.gd")
 const BuildingPlacementService = preload("building_placement_service.gd")
 const ZonePlacementService = preload("zone_placement_service.gd")
 const SinkDemolishService = preload("sink_demolish_service.gd")
+const EdgeCongestionVisualController = preload("edge_congestion_visual_controller.gd")
 
 var graph: GridGraph
 var binding: GridGraphBinding
@@ -44,6 +45,7 @@ var upgrade_service: UpgradeService
 var building_placement: BuildingPlacementService
 var zone_placement: ZonePlacementService
 var sink_demolish: SinkDemolishService
+var congestion_visuals: EdgeCongestionVisualController
 var run_director: RunDirector
 var autostart_run: bool = true
 var power_score_config: PowerScoreConfig = null
@@ -87,6 +89,8 @@ func _ready() -> void:
 	zone_placement.configure(self)
 	sink_demolish = SinkDemolishService.new()
 	sink_demolish.configure(self)
+	congestion_visuals = EdgeCongestionVisualController.new()
+	congestion_visuals.configure(self)
 	run_director = RunDirector.new()
 	run_director.name = "RunDirector"
 	add_child(run_director)
@@ -103,10 +107,6 @@ func _ready() -> void:
 	sinks.delivery_completed.connect(progression_system.on_delivery_completed)
 	run_director.configure(self)
 	run_director.bind_startup(self)
-	var game_state = get_node_or_null("/root/GameState")
-	if game_state != null and not game_state.game_speed_changed.is_connected(_on_game_speed_changed):
-		game_state.game_speed_changed.connect(_on_game_speed_changed)
-		_on_game_speed_changed(game_state.game_speed)
 	var grid = get_node_or_null("/root/GridManager")
 	if grid != null:
 		grid.register_level_simulation(self)
@@ -127,6 +127,22 @@ func _bind_wire_flow_visual() -> void:
 		flow_visual.bind_simulation(self)
 
 
+func reset_wire_flow_visual() -> void:
+	var tree := get_tree()
+	if tree == null or tree.root == null:
+		return
+	var main = tree.root.get_node_or_null("Main")
+	if main == null:
+		return
+	var flow_visual = main.get_node_or_null("WireFlowVisual")
+	if flow_visual != null and flow_visual.has_method("reset_for_run"):
+		flow_visual.reset_for_run()
+	if flow_visual != null and flow_visual.has_method("bind_simulation"):
+		flow_visual.bind_simulation(self)
+	if flow_visual != null:
+		flow_visual.set_process(true)
+
+
 func _process(delta: float) -> void:
 	if run_director != null:
 		run_director.advance(delta)
@@ -139,18 +155,10 @@ func _process(delta: float) -> void:
 	packet_system.advance(delta)
 
 
-func _on_game_speed_changed(speed: int) -> void:
-	var paused: bool = speed == GameState.GameSpeed.PAUSED
-	set_simulation_paused(paused, "game_speed")
-	if run_director != null:
-		run_director.set_game_speed_paused(paused)
-
-
 func apply_game_speed_on_run_start() -> void:
 	var game_state = get_node_or_null("/root/GameState")
 	if game_state != null:
 		game_state.reset_game_speed()
-	_on_game_speed_changed(GameState.GameSpeed.NORMAL)
 
 
 ## Preview-only: returns false if split would orphan committed routes or packets.
@@ -249,6 +257,11 @@ func _routes_use_split_edge(routes_snapshot: Dictionary, split: EdgeSplitMigrati
 	return false
 
 
+func reset_congestion_visuals_for_run() -> void:
+	if congestion_visuals != null:
+		congestion_visuals.reset_for_run()
+
+
 func _finalize_topology_notifications() -> void:
 	if packet_system != null:
 		packet_system.on_topology_changed()
@@ -318,6 +331,9 @@ func expand_playfield(cells_per_axis: int) -> void:
 	if grid == null:
 		return
 	grid.expand_field(cells_per_axis, cells_per_axis)
+	var map_runtime = get_node_or_null("/root/MapRuntime")
+	if map_runtime != null and map_runtime.active:
+		map_runtime.sync_playable_from_grid(grid)
 
 
 func _game_state_normal() -> bool:
@@ -429,7 +445,9 @@ func _register_sink_entity(node_id: int, entity: Entity) -> void:
 		tier = maxi(1, entity.demand_tier)
 		initial_duration = entity.configured_initial_powered_duration
 		if entity.is_starting_sink:
-			registration_options["start_demanding_on_run_start"] = true
+			registration_options["is_starting_sink"] = true
+			registration_options["initial_request_deadline"] = entity.configured_initial_request_deadline
+			registration_options["initial_demand_delay"] = entity.configured_initial_demand_delay
 		elif entity.configured_grace_period >= 0.0:
 			registration_options["grace_period"] = entity.configured_grace_period
 		if entity.awaiting_spawn_activation:
@@ -511,3 +529,23 @@ func _kind_for_entity(entity: Entity):
 	if entity is Transformer:
 		return GraphNodeKind.Kind.TRANSFORMER
 	return null
+
+
+func clear_all_runtime_sinks() -> void:
+	if run_director != null and run_director._development_system != null:
+		run_director._development_system.reset_for_run()
+	if dispatcher != null:
+		dispatcher.reset_for_run()
+	if packet_system != null:
+		packet_system.reset_for_run()
+	if sinks != null:
+		for sink_node_id in sinks.get_all_sink_node_ids():
+			sinks.unregister_sink(sink_node_id)
+		sinks.reset_for_run()
+	var grid = get_node_or_null("/root/GridManager")
+	if grid != null and grid.has_method("clear_all_runtime_sinks"):
+		grid.clear_all_runtime_sinks(self)
+
+
+func _exit_tree() -> void:
+	clear_all_runtime_sinks()

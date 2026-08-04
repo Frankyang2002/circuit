@@ -8,6 +8,7 @@ class_name RunDirector
 const RunStateScript = preload("run_state.gd")
 const RunConfig = preload("run_config.gd")
 const SinkTierConfig = preload("../sim/sink/sink_tier_config.gd")
+const SinkRunTimingPolicy = preload("../sim/sink/sink_run_timing_policy.gd")
 const RunDefaults = preload("run_defaults.gd")
 const RunConfigValidator = preload("run_config_validator.gd")
 const RunSummary = preload("run_summary.gd")
@@ -17,6 +18,8 @@ const SinkSpawnSystem = preload("sink_spawn_system.gd")
 const SpawnPositionFinder = preload("spawn_position_finder.gd")
 const SinkDevelopmentSystem = preload("sink_development_system.gd")
 const SpawnPhaseConfig = preload("spawn_phase_config.gd")
+const SinkState = preload("../sim/sink/sink_state.gd")
+const BalanceMetricsCollector = preload("../debug/balance_metrics_collector.gd")
 const ProgressionDefaults = preload("../progression/progression_defaults.gd")
 const RewardType = preload("../progression/reward_type.gd")
 const PowerSourceScene = preload("res://scenes/Entities/PowerSource/PowerSource.tscn")
@@ -39,6 +42,7 @@ var phase_index: int = 0
 var phase_elapsed: float = 0.0
 var total_elapsed: float = 0.0
 var next_spawn_in: float = 0.0
+var spawn_retry_in: float = 0.0
 var failure_count: int = 0
 ## Legacy save field; runtime failure_count always mirrors SinkSystem.get_dead_sink_count().
 var counted_failure_keys: Dictionary = {}
@@ -51,14 +55,20 @@ var _sim = null
 var _spawn_system: SinkSpawnSystem = SinkSpawnSystem.new()
 var _position_finder: SpawnPositionFinder = SpawnPositionFinder.new()
 var _development_system: SinkDevelopmentSystem = SinkDevelopmentSystem.new()
+var _run_generation: int = 0
 var _player_pause_snapshot: RunPauseSnapshot = null
 var _reward_prior_run_state: int = RunStateScript.State.RUNNING
 var _is_starting_or_resetting: bool = false
 var _autostart_completed: bool = false
 var _signals_connected: bool = false
 var _restart_requested: bool = false
+var _restart_seed_counter: int = 0
 var _final_cycle_index: int = -1
-var _game_speed_paused: bool = false
+var _run_bootstrap: RunBootstrap = null
+
+const RunBootstrapScript = preload("run_bootstrap.gd")
+## Hard safety guard for continuous spawning — not gameplay pacing.
+const EMERGENCY_ACTIVE_SINK_CAP: int = 256
 
 
 func configure(level_simulation) -> void:
@@ -100,8 +110,24 @@ func _on_startup_ready() -> void:
 	if _autostart_completed:
 		return
 	if _sim != null and _sim.get("autostart_run") == false:
+		var bootstrap := _consume_pending_bootstrap()
+		if bootstrap != null:
+			start_from_bootstrap(bootstrap)
 		return
 	start_new_run(RunDefaults.mvp_config())
+
+
+func start_from_bootstrap(bootstrap: RunBootstrap) -> bool:
+	if bootstrap == null or not bootstrap.validation_ok:
+		push_error("RunDirector: bootstrap failed: %s" % bootstrap.validation_error if bootstrap else "null")
+		return false
+	_run_bootstrap = bootstrap
+	_prepare_map(_run_bootstrap.duplicate_authored_map())
+	bootstrap.apply_phase(0)
+	var map_runtime = _map_runtime()
+	if map_runtime != null:
+		map_runtime.set_active_zones(bootstrap.active_zone_ids)
+	return start_new_run(bootstrap.run_config)
 
 
 ## Begins a fresh run: full subsystem reset, starting inventory, and infrastructure.
@@ -147,18 +173,10 @@ func player_resume() -> void:
 		return
 	_restore_player_pause_snapshot(_player_pause_snapshot)
 	_player_pause_snapshot = null
-	spawn_paused = _game_speed_paused
+	spawn_paused = false
 	if _development_system != null:
-		_development_system.paused = _game_speed_paused
+		_development_system.paused = false
 	_set_run_state(RunStateScript.State.RUNNING)
-
-
-func set_game_speed_paused(paused: bool) -> void:
-	_game_speed_paused = paused
-	if run_state == RunStateScript.State.RUNNING:
-		spawn_paused = paused
-		if _development_system != null:
-			_development_system.paused = paused
 
 
 func advance(delta: float) -> void:
@@ -170,7 +188,7 @@ func advance(delta: float) -> void:
 		return
 	total_elapsed += delta
 	summary.elapsed_time = total_elapsed
-	if run_state == RunStateScript.State.RUNNING and not spawn_paused and not _game_speed_paused:
+	if run_state == RunStateScript.State.RUNNING and not spawn_paused:
 		phase_elapsed += delta
 		_advance_sink_development(delta)
 		_try_advance_phase()
@@ -193,15 +211,19 @@ func _execute_reset_and_start(run_config: RunConfig, is_restart: bool) -> void:
 	_set_run_state(RunStateScript.State.PRE_RUN)
 	_block_run_input()
 	_disconnect_run_signals()
-	_cancel_placement_modes()
-	_clear_run_entities()
+	_prepare_run_visual_reset()
 	_reset_subsystems()
 	if is_restart:
 		summary.restart_count += 1
 	config = run_config.duplicate_config()
+	if is_restart:
+		config.run_seed = _generate_restart_seed()
 	_apply_sink_tier_config()
+	_apply_sink_run_timing()
 	_resolve_final_cycle_index()
 	rng.seed = config.run_seed
+	if _sim != null and _sim.sinks != null:
+		_sim.sinks.random.set_seed(config.run_seed)
 	_refresh_spawn_grid_bounds()
 	var preserved_restarts: int = summary.restart_count
 	summary = RunSummary.new()
@@ -211,16 +233,42 @@ func _execute_reset_and_start(run_config: RunConfig, is_restart: bool) -> void:
 	phase_index = 0
 	phase_elapsed = 0.0
 	total_elapsed = 0.0
+	spawn_retry_in = 0.0
 	pending_run_end = -1
 	_player_pause_snapshot = null
-	_development_system.reset_for_run()
+	_run_generation += 1
+	if _run_bootstrap != null:
+		var fresh_map = _run_bootstrap.duplicate_authored_map()
+		if fresh_map != null:
+			_prepare_map(fresh_map)
+	_development_system.reset_for_run(_run_generation)
 	_reward_prior_run_state = RunStateScript.State.RUNNING
 	_sim.upgrade_service.reset_for_run()
+	_sim.upgrade_service.state.run_seed = config.run_seed
+	if _run_bootstrap != null:
+		_sim.upgrade_service.set_campaign_allowed_upgrades(_run_bootstrap.allowed_upgrade_ids)
+	else:
+		_sim.upgrade_service.clear_campaign_state()
 	# Starting inventory is granted exactly once per fresh run, never on load_from_dictionary.
 	_sim.upgrade_service.set_starting_inventory(
 		config.starting_standard_wire,
+		config.starting_power_line_count,
 	)
+	_sim.upgrade_service.apply_starting_token_inventory(config)
+	if _sim.progression_system != null:
+		_sim.progression_system.super_rewards_enabled = config.super_rewards_enabled
+		if config.star_3_score > 0:
+			_sim.progression_system.set_campaign_star_thresholds(
+				config.star_1_score,
+				config.star_2_score,
+				config.star_3_score,
+			)
+		elif config.target_power_delivered > 0:
+			_sim.progression_system.set_campaign_progress_target(config.target_power_delivered)
+		else:
+			_sim.progression_system.clear_campaign_progress_target()
 	_place_starting_infrastructure()
+	_apply_bootstrap_phase(phase_index)
 	_connect_run_signals()
 	_schedule_next_spawn()
 	spawn_paused = false
@@ -253,12 +301,20 @@ func _place_starting_infrastructure() -> void:
 	var grid = _grid_manager()
 	if grid == null:
 		return
-	var gen_cell: Vector3i = config.get_starting_generator_cell()
-	# Same PowerSource scene/API as super_universal_generator reward tokens.
-	var generator = PowerSourceScene.instantiate()
-	generator.configure_generator_visual(true, 0)
-	generator.production_slot_count = 1
-	grid.add_entity(gen_cell, generator)
+	if not config.starting_generators.is_empty():
+		for gen_config in config.starting_generators:
+			if gen_config == null:
+				continue
+			var generator = PowerSourceScene.instantiate()
+			generator.configure_generator_visual(gen_config.is_universal, gen_config.tier)
+			generator.production_slot_count = 1
+			grid.add_entity(gen_config.get_cell(), generator)
+	elif config.has_starting_generator:
+		var gen_cell: Vector3i = config.get_starting_generator_cell()
+		var generator = PowerSourceScene.instantiate()
+		generator.configure_generator_visual(true, 0)
+		generator.production_slot_count = 1
+		grid.add_entity(gen_cell, generator)
 	# Starting sinks count toward active_sink_cap but not dynamic_sinks_spawned.
 	summary.starting_sink_count = config.starting_sinks.size()
 	for sink_config in config.starting_sinks:
@@ -268,7 +324,19 @@ func _place_starting_infrastructure() -> void:
 		sink.set_tier(sink_config.tier)
 		sink.is_starting_sink = true
 		sink.configured_initial_powered_duration = sink_config.initial_powered_duration
+		sink.configured_initial_request_deadline = sink_config.initial_request_deadline
+		sink.configured_initial_demand_delay = sink_config.initial_demand_delay
 		grid.add_entity(sink_config.get_cell(), sink)
+	_apply_authored_map_zones()
+
+
+func _apply_authored_map_zones() -> void:
+	if _run_bootstrap == null or _sim == null or _sim.zone_placement == null:
+		return
+	var map_def = _run_bootstrap.map_definition
+	if map_def == null:
+		return
+	_sim.zone_placement.apply_authored_map_zones(map_def)
 
 
 func refresh_spawn_grid_bounds() -> void:
@@ -298,17 +366,40 @@ func _active_sink_count() -> int:
 	return _sim.sinks.get_non_failed_sink_count()
 
 
+func _effective_active_sink_cap(phase: SpawnPhaseConfig) -> int:
+	if phase.continuous_sink_spawning:
+		return EMERGENCY_ACTIVE_SINK_CAP
+	return phase.active_sink_cap
+
+
+func _spawn_phase_index() -> int:
+	if config == null or config.phases.is_empty():
+		return -1
+	return clampi(phase_index, 0, config.phases.size() - 1)
+
+
+func _current_spawn_phase() -> SpawnPhaseConfig:
+	var index: int = _spawn_phase_index()
+	if index < 0:
+		return null
+	return config.phases[index]
+
+
 func _advance_spawn_timer(delta: float) -> void:
 	if run_state != RunStateScript.State.RUNNING or spawn_paused:
 		return
-	if phase_index < 0 or phase_index >= config.phases.size():
+	var phase: SpawnPhaseConfig = _current_spawn_phase()
+	if phase == null:
 		return
-	var phase: SpawnPhaseConfig = config.phases[phase_index]
-	if _active_sink_count() >= phase.active_sink_cap:
+	if spawn_retry_in > 0.0:
+		spawn_retry_in -= delta
+		return
+	if _active_sink_count() >= _effective_active_sink_cap(phase):
 		return
 	next_spawn_in -= delta
 	if next_spawn_in > 0.0:
 		return
+	_schedule_next_spawn()
 	var occupied: Dictionary = _position_finder.occupied_cells_from_grid()
 	var developing_blocked: Dictionary = _development_system.get_reserved_cells()
 	var spawn_result: Dictionary = _spawn_system.try_spawn_dynamic_sink(
@@ -318,21 +409,27 @@ func _advance_spawn_timer(delta: float) -> void:
 		developing_blocked,
 	)
 	if not spawn_result.get("ok", false):
-		_schedule_next_spawn()
+		_schedule_spawn_retry()
 		return
 	var tier: int = int(spawn_result.get("tier", 1))
 	var cell: Vector3i = spawn_result.get("cell", Vector3i.ZERO)
 	var development_id: int = _development_system.begin_sink_development(cell, tier)
 	if development_id < 0:
-		_schedule_next_spawn()
+		_schedule_spawn_retry()
 		return
-	_schedule_next_spawn()
+
+
+func _schedule_spawn_retry() -> void:
+	var delay: float = 2.0
+	if config != null:
+		delay = config.spawn_retry_delay
+	spawn_retry_in = maxf(0.1, delay)
 
 
 func _schedule_next_spawn() -> void:
-	if config == null or phase_index >= config.phases.size():
+	var phase: SpawnPhaseConfig = _current_spawn_phase()
+	if phase == null:
 		return
-	var phase: SpawnPhaseConfig = config.phases[phase_index]
 	next_spawn_in = rng.randf_range(phase.spawn_interval_min, phase.spawn_interval_max)
 
 
@@ -352,6 +449,8 @@ func _try_advance_phase() -> void:
 	phase_index = next_index
 	phase_elapsed = 0.0
 	summary.final_phase = phase_index
+	_apply_bootstrap_phase(phase_index)
+	_sync_sink_phase_multipliers()
 	phase_changed.emit(old_index, phase_index)
 	_schedule_next_spawn()
 
@@ -380,6 +479,7 @@ func catch_up_phases_after_load() -> void:
 			break
 		phase_index = next_index
 		phase_elapsed = 0.0
+	_sync_sink_phase_multipliers()
 
 
 func _on_sink_failed(_sink_node_id: int, _request_id: int) -> void:
@@ -400,6 +500,10 @@ func _advance_sink_development(delta: float) -> void:
 
 
 func _on_construction_completed(_development_id: int, cell: Vector3i, tier: int) -> void:
+	if _is_starting_or_resetting:
+		return
+	if not _development_system.is_run_generation_current(_run_generation):
+		return
 	var grid = _grid_manager()
 	if grid == null:
 		return
@@ -423,10 +527,16 @@ func _finalize_spawned_sink(sink) -> void:
 	if sink.has_method("play_spawn_animation"):
 		sink.play_spawn_animation(func() -> void:
 			if _sim != null and _sim.sinks != null:
-				_sim.sinks.activate_sink_after_spawn(sink_node_id, -1.0)
+				_sim.sinks.activate_sink_after_spawn(
+					sink_node_id,
+					config.dynamic_sink_first_request_deadline,
+				)
 		)
 	else:
-		_sim.sinks.activate_sink_after_spawn(sink_node_id, -1.0)
+		_sim.sinks.activate_sink_after_spawn(
+			sink_node_id,
+			config.dynamic_sink_first_request_deadline,
+		)
 
 
 func _find_sink_node_id(sink) -> int:
@@ -459,6 +569,8 @@ func _on_reward_resolved(_milestone_key: String, _choice) -> void:
 
 
 func _on_super_reward_resolved(cycle_index: int, _milestone_key: String) -> void:
+	if _run_bootstrap != null and _run_bootstrap.is_campaign():
+		return
 	if cycle_index == _final_cycle_index:
 		_trigger_win()
 
@@ -495,11 +607,59 @@ func _trigger_win() -> void:
 	_emit_summary()
 
 
+func can_continue_as_free_play() -> bool:
+	if run_state != RunStateScript.State.WON:
+		return false
+	if _run_bootstrap == null or not _run_bootstrap.is_campaign():
+		return false
+	return _run_bootstrap.map_definition != null
+
+
+func continue_as_free_play() -> bool:
+	if not can_continue_as_free_play():
+		return false
+	_run_bootstrap.mode = RunBootstrapScript.Mode.FREE_PLAY
+	_run_bootstrap.level_definition = null
+	_run_bootstrap.allowed_upgrade_ids.clear()
+	_run_bootstrap.active_zone_ids.clear()
+	config.campaign_level_id = ""
+	config.target_power_delivered = 0
+	config.objective_hint = ""
+	config.final_progression_cycle_id = "cycle_04"
+	_resolve_final_cycle_index()
+	if _sim != null and _sim.upgrade_service != null:
+		_sim.upgrade_service.clear_campaign_state()
+	var map_runtime = _map_runtime()
+	if map_runtime != null:
+		map_runtime.set_active_zones([] as Array[StringName])
+	pending_run_end = -1
+	summary.result = ""
+	spawn_paused = false
+	spawn_retry_in = 0.0
+	if _sim != null and _sim.progression_system != null:
+		_sim.progression_system.clear_campaign_progress_target()
+	_run_generation += 1
+	_development_system.reset_for_run(_run_generation)
+	_set_run_state(RunStateScript.State.RUNNING)
+	_sim.set_simulation_paused(false, "continue_free_play")
+	var game_state = _game_state()
+	if game_state != null:
+		game_state.game_state = game_state.NORMAL
+	_emit_summary()
+	return true
+
+
 func _trigger_loss() -> void:
 	spawn_paused = true
 	_set_run_state(RunStateScript.State.LOST)
 	summary.result = "lost"
 	summary.final_phase = phase_index
+	if _is_endless_campaign_run():
+		var progression = _sim.progression_system if _sim != null else null
+		if progression != null:
+			summary.campaign_score = progression.total_progress
+			summary.campaign_stars = progression.campaign_stars_earned
+		_record_campaign_level_result(summary.campaign_score, summary.campaign_stars)
 	_sim.set_simulation_paused(true, "lost")
 	_block_run_input()
 	loss_triggered.emit(summary.to_dictionary())
@@ -526,9 +686,39 @@ func _cancel_placement_modes() -> void:
 		_sim.upgrade_service.cancel_placement_mode()
 	if _sim.placement != null and _sim.placement.has_method("reset_for_run"):
 		_sim.placement.reset_for_run()
+	_clear_input_previews()
+	_clear_wire_flow_visuals()
+
+
+func _prepare_run_visual_reset() -> void:
+	_cancel_placement_modes()
+	if _sim == null:
+		return
+	if _sim.congestion_visuals != null:
+		_sim.congestion_visuals.reset_for_run()
+	if _sim.packet_system != null:
+		_sim.packet_system.reset_for_run()
+	if _sim.placement != null and _sim.placement.has_method("clear_all_run_visuals"):
+		_sim.placement.clear_all_run_visuals()
+	_clear_run_entities()
+
+
+func _clear_input_previews() -> void:
+	var tree = Engine.get_main_loop()
+	if tree is SceneTree and tree.root != null:
+		var input_manager = tree.root.get_node_or_null("InputManager")
+		if input_manager != null and input_manager.has_method("reset_previews_for_run"):
+			input_manager.reset_previews_for_run()
+
+
+func _clear_wire_flow_visuals() -> void:
+	if _sim != null and _sim.has_method("reset_wire_flow_visual"):
+		_sim.reset_wire_flow_visual()
 
 
 func _clear_run_entities() -> void:
+	if _sim != null and _sim.has_method("clear_all_runtime_sinks"):
+		_sim.clear_all_runtime_sinks()
 	var grid = _grid_manager()
 	if grid != null:
 		grid.clear_infrastructure(_sim)
@@ -541,6 +731,31 @@ func _apply_sink_tier_config() -> void:
 		_sim.sinks.set_tier_config(config.sink_tier_config)
 	else:
 		_sim.sinks.set_tier_config(SinkTierConfig.default_config())
+
+
+func _apply_sink_run_timing() -> void:
+	if _sim == null or _sim.sinks == null or config == null:
+		return
+	var policy := SinkRunTimingPolicy.new()
+	policy.starting_sink_grace_period = config.starting_sink_grace_period
+	policy.dynamic_sink_initial_powered_duration = config.dynamic_sink_initial_powered_duration
+	policy.dynamic_sink_first_request_deadline = config.dynamic_sink_first_request_deadline
+	policy.starting_sink_first_request_deadline = config.starting_sink_first_request_deadline
+	_sim.sinks.configure_run_timing_policy(policy)
+	_sync_sink_phase_multipliers()
+
+
+func _sync_sink_phase_multipliers() -> void:
+	if _sim == null or _sim.sinks == null or config == null:
+		return
+	var phase: SpawnPhaseConfig = _current_spawn_phase()
+	if phase == null:
+		_sim.sinks.reset_phase_demand_multipliers()
+		return
+	_sim.sinks.set_phase_demand_multipliers(
+		phase.sink_powered_duration_multiplier,
+		phase.request_deadline_multiplier,
+	)
 
 
 ## Clears sim state but keeps subsystem Node instances and configure() wiring intact.
@@ -582,6 +797,8 @@ func _connect_run_signals() -> void:
 		_sim.progression_system.reward_resolved.connect(_on_reward_resolved)
 	if not _sim.progression_system.super_reward_resolved.is_connected(_on_super_reward_resolved):
 		_sim.progression_system.super_reward_resolved.connect(_on_super_reward_resolved)
+	if not _sim.progression_system.progress_changed.is_connected(_on_campaign_progress_changed):
+		_sim.progression_system.progress_changed.connect(_on_campaign_progress_changed)
 	if not _development_system.construction_completed.is_connected(_on_construction_completed):
 		_development_system.construction_completed.connect(_on_construction_completed)
 	_signals_connected = true
@@ -600,6 +817,8 @@ func _disconnect_run_signals() -> void:
 		_sim.progression_system.reward_resolved.disconnect(_on_reward_resolved)
 	if _sim.progression_system.super_reward_resolved.is_connected(_on_super_reward_resolved):
 		_sim.progression_system.super_reward_resolved.disconnect(_on_super_reward_resolved)
+	if _sim.progression_system.progress_changed.is_connected(_on_campaign_progress_changed):
+		_sim.progression_system.progress_changed.disconnect(_on_campaign_progress_changed)
 	if _development_system.construction_completed.is_connected(_on_construction_completed):
 		_development_system.construction_completed.disconnect(_on_construction_completed)
 	_signals_connected = false
@@ -647,12 +866,173 @@ func _sync_failure_count() -> void:
 
 func _emit_summary() -> void:
 	_sync_failure_count()
+	if config != null:
+		summary.run_seed = config.run_seed
 	summary_changed.emit(summary.to_dictionary())
+
+
+func get_debug_pacing_snapshot() -> Dictionary:
+	var requesting: int = 0
+	var critical: int = 0
+	var failed: int = 0
+	var in_transit: int = 0
+	var progress: int = 0
+	var queue_count: int = 0
+	var wire_inventory: int = 0
+	if _sim != null:
+		if _sim.sinks != null:
+			failed = _sim.sinks.get_dead_sink_count()
+			in_transit = _sim.sinks.get_in_transit_request_ids().size()
+			for sink_id in _sim.sinks.get_all_sink_node_ids():
+				var runtime = _sim.sinks.get_runtime_state(sink_id)
+				if runtime == null:
+					continue
+				match runtime.state:
+					SinkState.State.REQUESTING:
+						requesting += 1
+					SinkState.State.CRITICAL:
+						critical += 1
+		if _sim.progression_system != null:
+			progress = _sim.progression_system.total_progress
+		if _sim.generator_system != null:
+			queue_count = _sim.generator_system.get_ready_release_candidates().size()
+		if _sim.upgrade_service != null and _sim.upgrade_service.inventory != null:
+			wire_inventory = _sim.upgrade_service.inventory.standard_wire_length
+	return {
+		"elapsed_time": total_elapsed,
+		"progress": progress,
+		"phase_index": phase_index,
+		"active_sinks": _active_sink_count(),
+		"requesting_sinks": requesting,
+		"critical_sinks": critical,
+		"failed_sinks": failed,
+		"packets_in_transit": in_transit,
+		"generator_queue_count": queue_count,
+		"next_spawn_timer": next_spawn_in,
+		"spawn_retry_timer": spawn_retry_in,
+		"wire_inventory": wire_inventory,
+		"balance_metrics": _debug_balance_metrics(),
+	}
+
+
+func _debug_balance_metrics() -> Dictionary:
+	var game_state = _game_state()
+	if game_state == null or not game_state.show_debug_ui:
+		return {}
+	return BalanceMetricsCollector.build_snapshot(_sim, self)
 
 
 func _grid_manager():
 	return get_node_or_null("/root/GridManager")
 
 
+func _map_runtime():
+	return get_node_or_null("/root/MapRuntime")
+
+
 func _game_state():
 	return get_node_or_null("/root/GameState")
+
+
+func _scene_manager():
+	return get_node_or_null("/root/SceneManager")
+
+
+func _consume_pending_bootstrap() -> RunBootstrap:
+	var scene_manager = _scene_manager()
+	if scene_manager == null:
+		return null
+	if scene_manager.has_method("consume_pending_bootstrap"):
+		return scene_manager.consume_pending_bootstrap()
+	return null
+
+
+func _prepare_map(map_def) -> void:
+	if map_def == null:
+		return
+	var grid = _grid_manager()
+	if grid != null and grid.has_method("apply_map_definition"):
+		grid.apply_map_definition(map_def)
+	var map_runtime = _map_runtime()
+	if map_runtime != null:
+		map_runtime.load_map(map_def)
+
+
+func _generate_restart_seed() -> int:
+	_restart_seed_counter += 1
+	var mixer := RandomNumberGenerator.new()
+	mixer.seed = hash(
+		"%d:%d:%d:%d"
+		% [
+			Time.get_ticks_usec(),
+			_restart_seed_counter,
+			summary.restart_count,
+			OS.get_process_id(),
+		]
+	)
+	return mixer.randi() & 0x7fffffff
+
+
+func _apply_bootstrap_phase(phase_index_value: int) -> void:
+	if _run_bootstrap == null:
+		return
+	var clamped_index: int = phase_index_value
+	if config != null and not config.phases.is_empty():
+		clamped_index = clampi(phase_index_value, 0, config.phases.size() - 1)
+	_run_bootstrap.apply_phase(clamped_index)
+	var map_runtime = _map_runtime()
+	if map_runtime != null:
+		map_runtime.set_active_zones(_run_bootstrap.active_zone_ids)
+	if _sim != null and _sim.upgrade_service != null:
+		_sim.upgrade_service.set_campaign_allowed_upgrades(_run_bootstrap.allowed_upgrade_ids)
+
+
+func _on_campaign_progress_changed(_old_value: int, _new_value: int) -> void:
+	if config == null or not _is_endless_campaign_run():
+		return
+	if run_state != RunStateScript.State.RUNNING:
+		return
+	if _sim != null and _sim.progression_system != null:
+		_sim.progression_system.refresh_campaign_stars()
+
+
+func _is_endless_campaign_run() -> bool:
+	return (
+		_run_bootstrap != null
+		and _run_bootstrap.is_campaign()
+		and config != null
+		and config.star_3_score > 0
+	)
+
+
+func _record_campaign_level_result(score: int, stars: int) -> void:
+	if config == null or config.campaign_level_id.is_empty():
+		return
+	var tree = Engine.get_main_loop()
+	if tree is SceneTree and tree.root != null:
+		var scene_manager = tree.root.get_node_or_null("SceneManager")
+		if scene_manager != null and scene_manager.has_method("record_campaign_level_result"):
+			scene_manager.record_campaign_level_result(
+				StringName(config.campaign_level_id),
+				score,
+				stars,
+			)
+
+
+func abandon_run_to_menu() -> void:
+	spawn_paused = true
+	_disconnect_run_signals()
+	_prepare_run_visual_reset()
+	_reset_subsystems()
+	var map_runtime = _map_runtime()
+	if map_runtime != null:
+		map_runtime.clear()
+	_run_bootstrap = null
+	if _sim != null and _sim.upgrade_service != null:
+		_sim.upgrade_service.clear_campaign_state()
+	config = null
+	failure_count = 0
+	phase_index = 0
+	pending_run_end = -1
+	_set_run_state(RunStateScript.State.PRE_RUN)
+	_autostart_completed = false

@@ -48,6 +48,8 @@ func get_half_extents() -> Vector2i:
 func is_base_cell_in_bounds(cell: Vector3i) -> bool:
 	if cell.z != GameState.BASE:
 		return false
+	if MapRuntime.active:
+		return MapRuntime.is_inside_playable_grid(Vector2i(cell.x, cell.y))
 	var half := get_half_extents()
 	if (
 		cell.x < -half.x
@@ -163,6 +165,14 @@ func remove_entity(object: Entity) -> void:
 	grid[object.grid_position].erase("Infrastructure")
 
 
+func apply_map_definition(map_def) -> void:
+	if map_def == null:
+		return
+	draw_range = Vector2i(map_def.grid_width, map_def.grid_height)
+	initialize_grid()
+	field_expanded.emit(draw_range)
+
+
 func clear_infrastructure(level_simulation = null) -> void:
 	var removable: Array = []
 	for cell in grid.keys():
@@ -178,6 +188,38 @@ func clear_infrastructure(level_simulation = null) -> void:
 			remove_entity(entity)
 			if is_instance_valid(entity):
 				entity.queue_free()
+
+
+func clear_all_runtime_sinks(level_simulation = null) -> void:
+	_clear_sink_development_previews()
+	var sinks_to_remove: Array = []
+	for child in get_children():
+		if child is PowerSink:
+			sinks_to_remove.append(child)
+	for cell in grid.keys():
+		var entity := get_infrastructure(cell)
+		if entity is PowerSink and not sinks_to_remove.has(entity):
+			sinks_to_remove.append(entity)
+	for sink in sinks_to_remove:
+		if not is_instance_valid(sink):
+			continue
+		if level_simulation != null and sink is Entity:
+			level_simulation.unregister_infrastructure(sink)
+		elif sink is Entity:
+			remove_entity(sink)
+		if sink.has_method("prepare_for_removal"):
+			sink.prepare_for_removal()
+		if is_instance_valid(sink):
+			sink.queue_free()
+
+
+func _clear_sink_development_previews() -> void:
+	var tree := get_tree()
+	if tree == null or tree.root == null:
+		return
+	for preview in tree.get_nodes_in_group("sink_development_preview"):
+		if is_instance_valid(preview):
+			preview.queue_free()
 
 
 func get_grid() -> Dictionary:

@@ -1,0 +1,141 @@
+[gd_scene format=3 uid="uid://dmnuyj20iu76f"]
+
+[ext_resource type="Script" uid="uid://cb1ww23iuf4ok" path="res://scripts/menu/main_menu.gd" id="1_script"]
+
+[node name="MainMenu" type="Control" unique_id=2115668381]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_script")
+
+[node name="Background" type="ColorRect" parent="." unique_id=10264734]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.047058824, 0.039215688, 0.10980392, 1)
+
+[node name="TitleLabel" type="Label" parent="." unique_id=1963814868]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 80.0
+offset_top = 120.0
+offset_right = 520.0
+offset_bottom = 920.0
+theme_override_font_sizes/font_size = 160
+text = "POWERGRID"
+vertical_alignment = 1
+
+[node name="MenuItems" type="VBoxContainer" parent="." unique_id=644125992]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 980.0
+offset_top = 180.0
+offset_right = 1771.0
+offset_bottom = 997.0
+theme_override_constants/separation = 100
+
+[node name="SubmenuLayer" type="Control" parent="." unique_id=1342359853]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="LevelSelectPanel" type="Control" parent="SubmenuLayer" unique_id=1542107805]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="FreePlayPanel" type="PanelContainer" parent="SubmenuLayer" unique_id=108465991]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+offset_left = 520.0
+offset_top = 180.0
+offset_right = 1400.0
+offset_bottom = 760.0
+
+[node name="VBox" type="VBoxContainer" parent="SubmenuLayer/FreePlayPanel" unique_id=910156337]
+layout_mode = 2
+
+[node name="Header" type="Label" parent="SubmenuLayer/FreePlayPanel/VBox" unique_id=1050765262]
+layout_mode = 2
+theme_override_font_sizes/font_size = 36
+text = "Free Play"
+
+[node name="MapList" type="VBoxContainer" parent="SubmenuLayer/FreePlayPanel/VBox" unique_id=540304484]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="BackButton" type="Button" parent="SubmenuLayer/FreePlayPanel/VBox" unique_id=1954014050]
+layout_mode = 2
+text = "Back"
+
+[node name="DailyPanel" type="PanelContainer" parent="SubmenuLayer" unique_id=310810680]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+offset_left = 520.0
+offset_top = 220.0
+offset_right = 1400.0
+offset_bottom = 620.0
+
+[node name="VBox" type="VBoxContainer" parent="SubmenuLayer/DailyPanel" unique_id=1939691021]
+layout_mode = 2
+
+[node name="Header" type="Label" parent="SubmenuLayer/DailyPanel/VBox" unique_id=349535120]
+layout_mode = 2
+theme_override_font_sizes/font_size = 36
+text = "Daily Challenge — Coming Soon"
+
+[node name="BackButton" type="Button" parent="SubmenuLayer/DailyPanel/VBox" unique_id=393894216]
+layout_mode = 2
+text = "Back"
+
+[node name="OptionsPanel" type="PanelContainer" parent="SubmenuLayer" unique_id=635845846]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+offset_left = 520.0
+offset_top = 220.0
+offset_right = 1400.0
+offset_bottom = 620.0
+
+[node name="VBox" type="VBoxContainer" parent="SubmenuLayer/OptionsPanel" unique_id=1153180470]
+layout_mode = 2
+
+[node name="Header" type="Label" parent="SubmenuLayer/OptionsPanel/VBox" unique_id=472752540]
+layout_mode = 2
+theme_override_font_sizes/font_size = 36
+text = "Options"
+
+[node name="Hint" type="Label" parent="SubmenuLayer/OptionsPanel/VBox" unique_id=802929108]
+layout_mode = 2
+text = "Additional settings will appear here in a future update."
+
+[node name="BackButton" type="Button" parent="SubmenuLayer/OptionsPanel/VBox" unique_id=1983236905]
+layout_mode = 2
+text = "Back"
+
+[node name="QuitDialog" type="ConfirmationDialog" parent="." unique_id=457945757]
+unique_name_in_owner = true
+title = "Quit PowerGrid"
+ok_button_text = "Quit"
+dialog_text = "Exit to desktop?"
+
+[connection signal="pressed" from="SubmenuLayer/FreePlayPanel/VBox/BackButton" to="." method="_on_back_pressed"]
+[connection signal="pressed" from="SubmenuLayer/DailyPanel/VBox/BackButton" to="." method="_on_back_pressed"]
+[connection signal="pressed" from="SubmenuLayer/OptionsPanel/VBox/BackButton" to="." method="_on_back_pressed"]

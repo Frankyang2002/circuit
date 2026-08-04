@@ -1,0 +1,9 @@
+class_name MenuState
+
+enum State {
+	MAIN_MENU,
+	MOVING_TO_LEVEL_SELECT,
+	LEVEL_SELECT,
+	MOVING_TO_MAIN_MENU,
+	STARTING_LEVEL,
+}

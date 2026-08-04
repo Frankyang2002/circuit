@@ -6,6 +6,7 @@ const ProgressionDefaults = preload("../progression/progression_defaults.gd")
 const ProgressionValidator = preload("../progression/progression_validator.gd")
 const RewardType = preload("../progression/reward_type.gd")
 const SpawnPhaseConfig = preload("spawn_phase_config.gd")
+const CampaignStarMath = preload("../level/campaign_star_math.gd")
 
 
 static func validate(config: RunConfig, grid_half_width: int = 9, grid_half_height: int = 5) -> Dictionary:
@@ -26,17 +27,43 @@ static func validate(config: RunConfig, grid_half_width: int = 9, grid_half_heig
 		return {"ok": false, "reason": "invalid_progression_library"}
 
 	var final_cycle = _find_cycle(library, config.final_progression_cycle_id)
-	if final_cycle == null:
+	if not config.campaign_level_id.is_empty():
+		if config.star_3_score > 0:
+			if not CampaignStarMath.validate_thresholds(
+				config.star_1_score,
+				config.star_2_score,
+				config.star_3_score,
+			):
+				return {"ok": false, "reason": "campaign_invalid_star_thresholds"}
+		elif config.target_power_delivered <= 0:
+			return {"ok": false, "reason": "campaign_missing_target_power"}
+	elif config.target_power_delivered > 0:
+		pass
+	elif final_cycle == null:
 		return {"ok": false, "reason": "missing_final_progression_cycle"}
-	if not _cycle_has_super(final_cycle):
+	elif not _cycle_has_super(final_cycle):
 		return {"ok": false, "reason": "final_cycle_missing_super"}
 
 	var gen_cell: Vector3i = config.get_starting_generator_cell()
-	if not _cell_in_bounds(gen_cell, grid_half_width, grid_half_height):
-		return {"ok": false, "reason": "invalid_starting_generator_cell"}
+	var generator_cells: Array[Vector3i] = []
+	if not config.starting_generators.is_empty():
+		for gen in config.starting_generators:
+			if gen == null:
+				return {"ok": false, "reason": "null_starting_generator"}
+			var cell: Vector3i = gen.get_cell()
+			if not _cell_in_bounds(cell, grid_half_width, grid_half_height):
+				return {"ok": false, "reason": "invalid_starting_generator_cell"}
+			if generator_cells.has(cell):
+				return {"ok": false, "reason": "duplicate_starting_generator_cell_%s" % str(cell)}
+			generator_cells.append(cell)
+	elif config.has_starting_generator:
+		if not _cell_in_bounds(gen_cell, grid_half_width, grid_half_height):
+			return {"ok": false, "reason": "invalid_starting_generator_cell"}
+		generator_cells.append(gen_cell)
 
 	var occupied: Dictionary = {}
-	occupied[gen_cell] = true
+	for cell in generator_cells:
+		occupied[cell] = true
 	for sink in config.starting_sinks:
 		if sink == null:
 			return {"ok": false, "reason": "null_starting_sink"}
@@ -47,7 +74,12 @@ static func validate(config: RunConfig, grid_half_width: int = 9, grid_half_heig
 			return {"ok": false, "reason": "invalid_starting_sink_cell_%s" % str(sink_cell)}
 		if occupied.has(sink_cell):
 			return {"ok": false, "reason": "duplicate_starting_cell_%s" % str(sink_cell)}
-		if _manhattan_distance(gen_cell, sink_cell) < config.min_starting_infrastructure_distance:
+		var too_close := false
+		for gen_pos in generator_cells:
+			if _manhattan_distance(gen_pos, sink_cell) < config.min_starting_infrastructure_distance:
+				too_close = true
+				break
+		if too_close:
 			return {"ok": false, "reason": "starting_sink_too_close_to_generator"}
 		occupied[sink_cell] = true
 
