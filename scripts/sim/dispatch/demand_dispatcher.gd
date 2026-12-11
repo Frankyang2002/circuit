@@ -6,6 +6,7 @@ class_name DemandDispatcher
 
 const CommittedRoute = preload("../route/committed_route.gd")
 const RouteReservationRecord = preload("../route/route_reservation_record.gd")
+const RouteStep = preload("../route/route_step.gd")
 const RouteFinder = preload("../route/route_finder.gd")
 const RouteValidator = preload("../route/route_validator.gd")
 const DispatchLog = preload("dispatch_log.gd")
@@ -34,6 +35,7 @@ var _generators_dirty: bool = true
 var _transformers_dirty: bool = true
 var _attempts: Dictionary = {}
 var _route_finder
+var _supply_route_cache: Dictionary = {}
 
 
 func configure(level_simulation) -> void:
@@ -125,6 +127,21 @@ func apply_route_replacements(replacements: Dictionary) -> void:
 func get_last_no_route_reason(request_id: int) -> String:
 	var attempt = _get_attempt(request_id)
 	return String(attempt.get("last_no_route_reason", ""))
+
+
+## True when RouteFinder can currently reach a generator that can supply this sink.
+func has_valid_supply_route(sink_node_id: int) -> bool:
+	if _sim == null or _route_finder == null or sink_node_id <= 0:
+		return false
+	if _sim.sinks == null or _sim.graph == null or _sim.generators == null:
+		return false
+	var rev_key := _supply_route_revision_key()
+	var cached: Dictionary = _supply_route_cache.get(sink_node_id, {})
+	if not cached.is_empty() and String(cached.get("rev", "")) == rev_key:
+		return bool(cached.get("ok", false))
+	var ok := _compute_has_valid_supply_route(sink_node_id)
+	_supply_route_cache[sink_node_id] = {"rev": rev_key, "ok": ok}
+	return ok
 
 
 func release_committed_request(request_id: int, reason: String) -> void:
@@ -432,6 +449,38 @@ func _get_upgrade_modifiers():
 	return service.modifiers
 
 
+func _supply_route_revision_key() -> String:
+	var graph_revision: int = _sim.graph.get_topology_revision() if _sim.graph != null else -1
+	var generator_revision: int = _sim.generators.get_revision() if _sim.generators != null else -1
+	var transformer_revision: int = 0
+	if "transformers" in _sim and _sim.transformers != null:
+		transformer_revision = _sim.transformers.get_revision()
+	return "%d:%d:%d" % [graph_revision, generator_revision, transformer_revision]
+
+
+func _compute_has_valid_supply_route(sink_node_id: int) -> bool:
+	for request_id in _sim.sinks.get_pending_request_ids(sink_node_id):
+		if get_route_for_request(request_id) != null:
+			return true
+	var runtime = _sim.sinks.get_runtime_state(sink_node_id)
+	if runtime == null:
+		return false
+	var request_id: int = _sim.sinks.get_active_request_id(sink_node_id)
+	var result: Dictionary = _route_finder.find_best_route(
+		_sim.graph,
+		_sim.generators,
+		_sim.generator_system if "generator_system" in _sim else null,
+		_sim.sinks,
+		_sim.transformers if "transformers" in _sim else null,
+		_sim.transformer_system if "transformer_system" in _sim else null,
+		request_id,
+		sink_node_id,
+		runtime.required_energy_tier,
+		_get_upgrade_modifiers(),
+	)
+	return bool(result.get("ok", false))
+
+
 func reset_for_run() -> void:
 	_next_route_id = 1
 	_routes.clear()
@@ -445,4 +494,106 @@ func reset_for_run() -> void:
 	_generators_dirty = true
 	_transformers_dirty = true
 	_attempts.clear()
+	_supply_route_cache.clear()
 	paused = false
+
+
+func capture_snapshot() -> Dictionary:
+	var routes: Array = []
+	for route_id_key in _routes.keys():
+		var record: RouteReservationRecord = _routes.get(route_id_key)
+		if record == null or record.route == null:
+			continue
+		var route: CommittedRoute = record.route
+		var steps: Array = []
+		for step in route.get_steps():
+			if step == null:
+				continue
+			steps.append({
+				"node_id": step.get_node_id(),
+				"incoming_edge_id": step.get_incoming_edge_id(),
+				"energy_tier": step.get_energy_tier(),
+				"step_kind": int(step.get_step_kind()),
+				"transformer_node_id": step.get_transformer_node_id(),
+				"tier_before": step.get_tier_before(),
+				"tier_after": step.get_tier_after(),
+			})
+		routes.append({
+			"route_id": route.get_route_id(),
+			"request_id": route.get_request_id(),
+			"generator_node_id": route.get_generator_node_id(),
+			"sink_node_id": route.get_sink_node_id(),
+			"node_ids": route.get_node_ids(),
+			"edge_ids": route.get_edge_ids(),
+			"steps": steps,
+			"estimated_cost": route.get_estimated_cost(),
+			"last_validated_graph_revision": record.last_validated_graph_revision,
+			"last_validated_generator_revision": record.last_validated_generator_revision,
+		})
+	return {
+		"next_route_id": _next_route_id,
+		"dispatch_accumulator": _dispatch_accumulator,
+		"last_processed_graph_revision": _last_processed_graph_revision,
+		"last_processed_generator_revision": _last_processed_generator_revision,
+		"last_processed_availability_revision": _last_processed_availability_revision,
+		"last_processed_transformer_revision": _last_processed_transformer_revision,
+		"topology_dirty": _topology_dirty,
+		"generators_dirty": _generators_dirty,
+		"transformers_dirty": _transformers_dirty,
+		"routes": routes,
+	}
+
+
+func restore_snapshot(data: Dictionary) -> void:
+	reset_for_run()
+	_next_route_id = maxi(1, int(data.get("next_route_id", 1)))
+	_dispatch_accumulator = float(data.get("dispatch_accumulator", 0.0))
+	_last_processed_graph_revision = int(data.get("last_processed_graph_revision", -1))
+	_last_processed_generator_revision = int(data.get("last_processed_generator_revision", -1))
+	_last_processed_availability_revision = int(data.get("last_processed_availability_revision", -1))
+	_last_processed_transformer_revision = int(data.get("last_processed_transformer_revision", -1))
+	_topology_dirty = bool(data.get("topology_dirty", false))
+	_generators_dirty = bool(data.get("generators_dirty", false))
+	_transformers_dirty = bool(data.get("transformers_dirty", false))
+	for route_data in data.get("routes", []):
+		if typeof(route_data) != TYPE_DICTIONARY:
+			continue
+		var node_ids: Array[int] = []
+		for node_id in route_data.get("node_ids", []):
+			node_ids.append(int(node_id))
+		var edge_ids: Array[int] = []
+		for edge_id in route_data.get("edge_ids", []):
+			edge_ids.append(int(edge_id))
+		var steps: Array = []
+		for step_data in route_data.get("steps", []):
+			if typeof(step_data) != TYPE_DICTIONARY:
+				continue
+			steps.append(RouteStep.new(
+				int(step_data.get("node_id", -1)),
+				int(step_data.get("incoming_edge_id", -1)),
+				int(step_data.get("energy_tier", 1)),
+				int(step_data.get("step_kind", RouteStep.StepKind.WIRE_NODE)),
+				int(step_data.get("transformer_node_id", -1)),
+				int(step_data.get("tier_before", -1)),
+				int(step_data.get("tier_after", -1)),
+			))
+		var route := CommittedRoute.new(
+			int(route_data.get("route_id", -1)),
+			int(route_data.get("request_id", -1)),
+			int(route_data.get("generator_node_id", -1)),
+			int(route_data.get("sink_node_id", -1)),
+			node_ids,
+			edge_ids,
+			steps,
+			float(route_data.get("estimated_cost", 0.0)),
+		)
+		if route.get_route_id() <= 0:
+			continue
+		var record := RouteReservationRecord.new(
+			route,
+			int(route_data.get("last_validated_graph_revision", -1)),
+			int(route_data.get("last_validated_generator_revision", -1)),
+		)
+		_routes[route.get_route_id()] = record
+		_request_to_route[route.get_request_id()] = route.get_route_id()
+		_next_route_id = maxi(_next_route_id, route.get_route_id() + 1)

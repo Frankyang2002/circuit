@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="PowerLineVisualStyle" format=3 uid="uid://cmrjqx1fndgs5"]
+
+[ext_resource type="Script" uid="uid://17w88cj4otqi" path="res://scripts/visual/power_line_visual_style.gd" id="1"]
+
+[resource]
+script = ExtResource("1")

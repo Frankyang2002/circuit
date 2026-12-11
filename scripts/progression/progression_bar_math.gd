@@ -8,6 +8,16 @@ static func display_ratio(total_progress: int, current_super_target: int) -> flo
 	return clampf(float(total_progress) / float(current_super_target), 0.0, 1.0)
 
 
+static func display_ratio_in_range(total_progress: int, range_start: int, range_end: int) -> float:
+	if range_end <= range_start:
+		return 0.0
+	return clampf(
+		float(total_progress - range_start) / float(range_end - range_start),
+		0.0,
+		1.0,
+	)
+
+
 static func tick_position_x(
 	normalized_position: float,
 	usable_bar_width: float,

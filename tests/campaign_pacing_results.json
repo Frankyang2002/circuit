@@ -1,0 +1,56 @@
+[
+	{
+		"completed": true,
+		"completion_time": 296.516666666726,
+		"failures": 0,
+		"level_id": "first_connection",
+		"peak_active_sinks": 2,
+		"peak_requesting_sinks": 2,
+		"phase_transition_times": [
+			77.0166666666636,
+			178.0166666667
+		],
+		"seed": 4242,
+		"time_to_first_delivery": 18.5166666666669,
+		"time_to_first_demand": 15.0000000000003,
+		"time_to_first_major_reward": 254.516666666761,
+		"time_to_first_minor_reward": 95.5166666666625,
+		"total_sim_seconds": 296.516666666726
+	},
+	{
+		"completed": true,
+		"completion_time": 185.533333333373,
+		"failures": 0,
+		"level_id": "separate_supplies",
+		"peak_active_sinks": 8,
+		"peak_requesting_sinks": 4,
+		"phase_transition_times": [
+			78.1833333333302,
+			134.516666666666
+		],
+		"seed": 4242,
+		"time_to_first_delivery": 15.3500000000003,
+		"time_to_first_demand": 12.0000000000002,
+		"time_to_first_major_reward": 105.716666666662,
+		"time_to_first_minor_reward": 59.6833333333312,
+		"total_sim_seconds": 185.533333333373
+	},
+	{
+		"completed": true,
+		"completion_time": 424.11666666661,
+		"failures": 20,
+		"level_id": "growing_grid",
+		"peak_active_sinks": 10,
+		"peak_requesting_sinks": 8,
+		"phase_transition_times": [
+			109.699999999995,
+			224.583333333404
+		],
+		"seed": 4242,
+		"time_to_first_delivery": 18.1833333333336,
+		"time_to_first_demand": 15.0000000000003,
+		"time_to_first_major_reward": 109.699999999995,
+		"time_to_first_minor_reward": 58.8499999999979,
+		"total_sim_seconds": 424.11666666661
+	}
+]

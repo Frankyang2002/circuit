@@ -23,6 +23,7 @@ func run_all() -> Dictionary:
 	_run_sink_lifecycle_tests()
 	_run_additional_stage3_tests()
 	_run_sink_visual_tier_tests()
+	_run_failure_life_and_slot_tests()
 	_runner.summary("Sink system tests")
 	return _result()
 
@@ -49,12 +50,19 @@ func _load_scripts() -> void:
 	SinkTierConfig = load(sink_dir.path_join("sink_tier_config.gd"))
 
 
+func _typed_floats(values: Array) -> Array[float]:
+	var typed: Array[float] = []
+	for value in values:
+		typed.append(float(value))
+	return typed
+
+
 func _make_tier_config() -> Resource:
 	var cfg = SinkTierConfig.new()
 	cfg.energy_per_delivery = 1.0
-	cfg.energy_required_for_upgrade = [3.0, 6.0]
-	cfg.power_reserve_required = [0.0, 2.0, 4.0]
-	cfg.powered_duration_by_visual_tier = [10.0, 15.0, 22.0]
+	cfg.energy_required_for_upgrade = _typed_floats([3.0, 6.0])
+	cfg.power_reserve_required = _typed_floats([0.0, 2.0, 4.0])
+	cfg.powered_duration_by_visual_tier = _typed_floats([10.0, 15.0, 22.0])
 	return cfg
 
 
@@ -125,8 +133,8 @@ func _run_sink_lifecycle_tests() -> void:
 		_runner.assert_eq(sinks_deliver.get_runtime_state(6).state, SinkState.State.POWERED, "SK10 returns powered")
 		_runner.assert_eq(
 			sinks_deliver.get_runtime_state(6).powered_remaining,
-			sinks_deliver.tier_config.get_powered_duration(1),
-			"SK11 fixed duration after delivery",
+			12.0,
+			"SK11 energy-tier duration after delivery",
 		)
 		_runner.assert_eq(sinks_deliver.get_request(deliver_id).state, DemandRequestState.State.DELIVERED, "SK12 delivered state")
 		_runner.assert_eq(sinks_deliver.get_runtime_state(6).active_request_id, -1, "SK13 active request cleared")
@@ -204,8 +212,8 @@ func _run_additional_stage3_tests() -> void:
 		sinks.debug_deliver_request(request_id)
 		_runner.assert_eq(
 			sinks.get_runtime_state(1).powered_remaining,
-			sinks.tier_config.get_powered_duration(1),
-			"EX2 fixed duration after delivery",
+			10.0,
+			"EX2 energy-tier duration after delivery",
 		)
 
 		var sinks_dup = _make_system(5)
@@ -265,4 +273,62 @@ func _run_sink_visual_tier_tests() -> void:
 		_runner.assert_eq(runtime.visual_tier, 2, "VT3 upgrades to tier 2 after 3 deliveries")
 		_runner.assert_eq(runtime.stored_energy, 3.0, "VT3 stored energy")
 		_runner.assert_eq(runtime.state, SinkState.State.POWERED, "VT4 powered after final delivery")
+	)
+
+	_runner.run_case("default_upgrade_curve_is_1_2_5", func() -> void:
+		var cfg = SinkTierConfig.new()
+		_runner.assert_eq(cfg.get_upgrade_threshold(2), 20.0, "VT5 L2 at 2x unit")
+		_runner.assert_eq(cfg.get_upgrade_threshold(3), 50.0, "VT5 L3 at 5x unit")
+		var from_curve = SinkTierConfig.default_upgrade_thresholds()
+		_runner.assert_eq(from_curve.size(), 2, "VT5 two upgrade steps")
+		_runner.assert_eq(from_curve[0], 20.0, "VT5 curve L2")
+		_runner.assert_eq(from_curve[1], 50.0, "VT5 curve L3")
+	)
+
+
+func _run_failure_life_and_slot_tests() -> void:
+	_runner.run_case("failure_life_cost_matches_sink_level", func() -> void:
+		var sinks = _make_system(1)
+		sinks.timing.failure_countdown = 0.2
+		sinks.register_sink(1, 1, 0.05)
+		var runtime = sinks.get_runtime_state(1)
+		runtime.visual_tier = 2
+		sinks.advance(0.1)
+		_runner.assert_eq(sinks.get_required_power(1), 2, "FL1 required power 2")
+		sinks.advance(1.0)
+		_runner.assert_eq(int(sinks.get_runtime_state(1).state), int(SinkState.State.FAILED), "FL1 failed")
+		_runner.assert_eq(sinks.get_dead_sink_count(), 1, "FL1 one dead sink")
+		_runner.assert_eq(sinks.get_failure_life_loss(), 2, "FL1 loses 2 lives")
+		sinks._fail_sink(runtime)
+		_runner.assert_eq(sinks.get_failure_life_loss(), 2, "FL1 fail is once")
+
+		var sinks3 = _make_system(1)
+		sinks3.timing.failure_countdown = 0.2
+		sinks3.register_sink(3, 1, 0.05)
+		var runtime3 = sinks3.get_runtime_state(3)
+		runtime3.visual_tier = 3
+		sinks3.advance(0.1)
+		sinks3.advance(1.0)
+		_runner.assert_eq(int(sinks3.get_runtime_state(3).state), int(SinkState.State.FAILED), "FL1b failed")
+		_runner.assert_eq(sinks3.get_failure_life_loss(), 3, "FL1b loses 3 lives")
+	)
+
+	_runner.run_case("multi_power_slots_fill_left_to_right", func() -> void:
+		var sinks = _make_system(1)
+		sinks.register_sink(8, 1, 0.0, {"start_state": SinkState.State.UNPOWERED})
+		var runtime = sinks.get_runtime_state(8)
+		runtime.visual_tier = 3
+		sinks._begin_demand_cycle(runtime)
+		_runner.assert_eq(runtime.demand_cycle_required_power, 3, "FL2 requires 3")
+		_runner.assert_false(sinks.is_demand_slot_filled(8, 0), "FL2 0/3 slot0")
+		_runner.assert_false(sinks.is_demand_slot_filled(8, 1), "FL2 0/3 slot1")
+		_runner.assert_false(sinks.is_demand_slot_filled(8, 2), "FL2 0/3 slot2")
+		_runner.assert_true(sinks.debug_deliver_active_request_for_sink(8), "FL2 first delivery")
+		_runner.assert_true(sinks.is_demand_slot_filled(8, 0), "FL2 1/3 slot0")
+		_runner.assert_false(sinks.is_demand_slot_filled(8, 1), "FL2 1/3 slot1")
+		_runner.assert_false(sinks.is_demand_slot_filled(8, 2), "FL2 1/3 slot2")
+		_runner.assert_true(sinks.debug_deliver_active_request_for_sink(8), "FL2 second delivery")
+		_runner.assert_true(sinks.is_demand_slot_filled(8, 0), "FL2 2/3 slot0")
+		_runner.assert_true(sinks.is_demand_slot_filled(8, 1), "FL2 2/3 slot1")
+		_runner.assert_false(sinks.is_demand_slot_filled(8, 2), "FL2 2/3 slot2")
 	)

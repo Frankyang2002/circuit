@@ -432,6 +432,68 @@ func reset_for_run() -> void:
 	paused = false
 
 
+func capture_snapshot() -> Dictionary:
+	var jobs: Array = []
+	for job_id in _jobs.keys():
+		var job: ProductionJob = _jobs[job_id]
+		if job != null:
+			jobs.append(job.to_snapshot_dictionary())
+	var queues: Array = []
+	for generator_id in _queues.keys():
+		var queue: GeneratorQueueState = _queues[generator_id]
+		if queue == null:
+			continue
+		queues.append({
+			"generator_node_id": int(queue.generator_node_id),
+			"queued_job_ids": queue.queued_job_ids.duplicate(),
+			"active_slot_job_ids": queue.active_slot_job_ids.duplicate(),
+			"ready_job_ids": queue.ready_job_ids.duplicate(),
+		})
+	return {
+		"sim_time": _sim_time,
+		"next_job_id": _next_job_id,
+		"availability_revision": _availability_revision,
+		"jobs": jobs,
+		"queues": queues,
+	}
+
+
+func restore_snapshot(data: Dictionary) -> void:
+	reset_for_run()
+	_sim_time = float(data.get("sim_time", 0.0))
+	_next_job_id = maxi(1, int(data.get("next_job_id", 1)))
+	_availability_revision = int(data.get("availability_revision", 0))
+	for job_data in data.get("jobs", []):
+		if typeof(job_data) != TYPE_DICTIONARY:
+			continue
+		var job: ProductionJob = ProductionJob.from_snapshot_dictionary(job_data)
+		if job.get_job_id() <= 0:
+			continue
+		_jobs[job.get_job_id()] = job
+		_request_to_job[job.get_request_id()] = job.get_job_id()
+		_route_to_job[job.get_route_id()] = job.get_job_id()
+		_next_job_id = maxi(_next_job_id, job.get_job_id() + 1)
+	for queue_data in data.get("queues", []):
+		if typeof(queue_data) != TYPE_DICTIONARY:
+			continue
+		var generator_id: int = int(queue_data.get("generator_node_id", -1))
+		if generator_id <= 0:
+			continue
+		var queue := GeneratorQueueState.new()
+		var active_ids: Array = queue_data.get("active_slot_job_ids", [])
+		queue.configure(generator_id, maxi(1, active_ids.size()))
+		queue.queued_job_ids.clear()
+		for job_id in queue_data.get("queued_job_ids", []):
+			queue.queued_job_ids.append(int(job_id))
+		queue.active_slot_job_ids.clear()
+		for job_id in active_ids:
+			queue.active_slot_job_ids.append(int(job_id))
+		queue.ready_job_ids.clear()
+		for job_id in queue_data.get("ready_job_ids", []):
+			queue.ready_job_ids.append(int(job_id))
+		_queues[generator_id] = queue
+
+
 func _bump_availability() -> void:
 	_availability_revision += 1
 	availability_changed.emit()

@@ -1,12 +1,12 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://0yplx2bo56i3"]
 
-[ext_resource type="Script" path="res://scenes/ui/upgrades/upgrade_tools_panel.gd" id="1"]
+[ext_resource type="Script" uid="uid://djh14p4ijnnsu" path="res://scenes/ui/upgrades/upgrade_tools_panel.gd" id="1"]
 
-[node name="UpgradeToolsPanel" type="CanvasLayer"]
+[node name="UpgradeToolsPanel" type="CanvasLayer" unique_id=1457394650]
 layer = 12
 script = ExtResource("1")
 
-[node name="Panel" type="PanelContainer" parent="."]
+[node name="Panel" type="PanelContainer" parent="." unique_id=1799921237]
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
@@ -15,35 +15,35 @@ offset_top = 8.0
 offset_right = -8.0
 offset_bottom = 240.0
 
-[node name="VBox" type="VBoxContainer" parent="Panel"]
+[node name="VBox" type="VBoxContainer" parent="Panel" unique_id=327112732]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="SummaryLabel" type="Label" parent="Panel/VBox"]
+[node name="SummaryLabel" type="Label" parent="Panel/VBox" unique_id=212259518]
 layout_mode = 2
-autowrap_mode = 2
 text = "Upgrade tools"
+autowrap_mode = 2
 
-[node name="StandardWireButton" type="Button" parent="Panel/VBox"]
+[node name="StandardWireButton" type="Button" parent="Panel/VBox" unique_id=1779276823]
 layout_mode = 2
 text = "Place wire"
 
-[node name="SpeedTokenButton" type="Button" parent="Panel/VBox"]
+[node name="SpeedTokenButton" type="Button" parent="Panel/VBox" unique_id=1042881231]
 layout_mode = 2
 text = "Apply speed token"
 
-[node name="StepUpButton" type="Button" parent="Panel/VBox"]
+[node name="StepUpButton" type="Button" parent="Panel/VBox" unique_id=1231947388]
 layout_mode = 2
 text = "Place step-up transformer"
 
-[node name="StepDownButton" type="Button" parent="Panel/VBox"]
+[node name="StepDownButton" type="Button" parent="Panel/VBox" unique_id=1691043033]
 layout_mode = 2
 text = "Place step-down transformer"
 
-[node name="UniversalGenButton" type="Button" parent="Panel/VBox"]
+[node name="UniversalGenButton" type="Button" parent="Panel/VBox" unique_id=1983509652]
 layout_mode = 2
 text = "Place universal generator"
 
-[node name="CancelButton" type="Button" parent="Panel/VBox"]
+[node name="CancelButton" type="Button" parent="Panel/VBox" unique_id=853754156]
 layout_mode = 2
 text = "Cancel placement mode"

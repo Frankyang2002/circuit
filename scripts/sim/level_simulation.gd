@@ -22,13 +22,12 @@ const CommittedRoute = preload("route/committed_route.gd")
 const TransformerRegistry = preload("transformer/transformer_registry.gd")
 const TransformerSystem = preload("transformer/transformer_system.gd")
 const ProgressionSystem = preload("../progression/progression_system.gd")
-const ProgressionDefaults = preload("../progression/progression_defaults.gd")
-const PowerScoreConfig = preload("../balance/power_score_config.gd")
+const RewardProgressionConfig = preload("../progression/reward_progression_config.gd")
 const UpgradeService = preload("../upgrades/upgrade_service.gd")
 const BuildingPlacementService = preload("building_placement_service.gd")
 const ZonePlacementService = preload("zone_placement_service.gd")
 const SinkDemolishService = preload("sink_demolish_service.gd")
-const EdgeCongestionVisualController = preload("edge_congestion_visual_controller.gd")
+const GameBalanceScript = preload("../balance/game_balance.gd")
 
 var graph: GridGraph
 var binding: GridGraphBinding
@@ -45,15 +44,25 @@ var upgrade_service: UpgradeService
 var building_placement: BuildingPlacementService
 var zone_placement: ZonePlacementService
 var sink_demolish: SinkDemolishService
-var congestion_visuals: EdgeCongestionVisualController
 var run_director: RunDirector
 var autostart_run: bool = true
-var power_score_config: PowerScoreConfig = null
 
 const RunDirector = preload("res://scripts/run/run_director.gd")
 
 ## Emitted after subsystems are configured and GridManager is registered.
 signal startup_ready()
+
+
+func _apply_global_balance() -> void:
+	var balance: GameBalance = GameBalanceScript.load_default()
+	if balance == null:
+		return
+	balance.apply_to_upgrade_balance(upgrade_service.balance)
+	balance.apply_to_reward_weights(upgrade_service.weight_config)
+	if sinks != null:
+		balance.apply_to_sink_timing(sinks.timing)
+	if placement != null:
+		balance.apply_to_placement(placement)
 
 
 func _ready() -> void:
@@ -89,8 +98,6 @@ func _ready() -> void:
 	zone_placement.configure(self)
 	sink_demolish = SinkDemolishService.new()
 	sink_demolish.configure(self)
-	congestion_visuals = EdgeCongestionVisualController.new()
-	congestion_visuals.configure(self)
 	run_director = RunDirector.new()
 	run_director.name = "RunDirector"
 	add_child(run_director)
@@ -99,10 +106,8 @@ func _ready() -> void:
 	packet_system.configure(self)
 	transformer_system.configure(self)
 	upgrade_service.configure(self)
-	var score_config := power_score_config
-	if score_config == null:
-		score_config = load("res://resources/run/power_score_config.tres") as PowerScoreConfig
-	progression_system.configure(self, ProgressionDefaults.build_default_library(), score_config)
+	_apply_global_balance()
+	progression_system.configure(self, RewardProgressionConfig.build_library())
 	sinks.configure(self)
 	sinks.delivery_completed.connect(progression_system.on_delivery_completed)
 	run_director.configure(self)
@@ -148,6 +153,8 @@ func _process(delta: float) -> void:
 		run_director.advance(delta)
 	if not _simulation_should_run():
 		return
+	if progression_system != null:
+		progression_system.advance_score_throughput(delta)
 	sinks.advance(delta)
 	dispatcher.advance(delta)
 	generator_system.advance(delta)
@@ -157,7 +164,15 @@ func _process(delta: float) -> void:
 
 func apply_game_speed_on_run_start() -> void:
 	var game_state = get_node_or_null("/root/GameState")
-	if game_state != null:
+	if game_state == null:
+		return
+	var GameSettingsScript = load("res://scripts/settings/game_settings.gd")
+	if GameSettingsScript != null:
+		var settings = GameSettingsScript.get_settings()
+		if settings != null and game_state.has_method("set_game_speed"):
+			game_state.set_game_speed(settings.get_default_game_speed_enum())
+			return
+	if game_state.has_method("reset_game_speed"):
 		game_state.reset_game_speed()
 
 
@@ -166,7 +181,9 @@ func validate_topology_split(graph_result) -> bool:
 	if graph_result == null or graph_result.topology_change == null:
 		return true
 	var change_record = graph_result.topology_change
-	if not (change_record is TopologyChangeRecord) or not change_record.has_split_migrations():
+	if not (change_record is TopologyChangeRecord) and not change_record.has_method("has_split_migrations"):
+		return true
+	if not change_record.has_split_migrations():
 		return true
 	var routes_snapshot: Dictionary = dispatcher.get_committed_routes_snapshot()
 	var replacements: Dictionary = {}
@@ -206,47 +223,36 @@ func apply_topology_change(graph_result) -> bool:
 		_finalize_topology_notifications()
 		return true
 	var change_record = graph_result.topology_change if graph_result != null else null
-	if change_record == null or not (change_record is TopologyChangeRecord):
+	if change_record == null or not change_record.has_method("has_split_migrations"):
 		_finalize_topology_notifications()
 		return true
 	if not change_record.has_split_migrations():
 		_finalize_topology_notifications()
 		return true
 
-	var routes_snapshot: Dictionary = dispatcher.get_committed_routes_snapshot()
-	var replacements: Dictionary = {}
+	var ok := true
 	for migration in change_record.split_migrations:
 		var split: EdgeSplitMigration = migration as EdgeSplitMigration
 		if split == null:
-			return false
-		var split_replacements: Dictionary = RouteTopologyMigrator.build_split_replacements(
+			ok = false
+			continue
+		var routes_snapshot: Dictionary = dispatcher.get_committed_routes_snapshot()
+		var replacements: Dictionary = RouteTopologyMigrator.build_split_replacements(
 			graph,
 			routes_snapshot,
 			split,
 			false,
 		)
-		if split_replacements.is_empty() and _routes_use_split_edge(routes_snapshot, split):
-			return false
-		for route_id_key in split_replacements.keys():
-			replacements[int(route_id_key)] = split_replacements[route_id_key]
-
-	for migration in change_record.split_migrations:
-		var split: EdgeSplitMigration = migration as EdgeSplitMigration
-		if split == null:
-			return false
+		if replacements.is_empty() and _routes_use_split_edge(routes_snapshot, split):
+			ok = false
 		if not packet_system.preview_edge_split_migration(split, replacements):
-			return false
-
-	dispatcher.apply_route_replacements(replacements)
-	for migration in change_record.split_migrations:
-		var split: EdgeSplitMigration = migration as EdgeSplitMigration
-		if split == null:
-			return false
+			ok = false
+		dispatcher.apply_route_replacements(replacements)
 		if not packet_system.apply_edge_split_migration(split, replacements):
-			return false
+			ok = false
 
 	_finalize_topology_notifications()
-	return true
+	return ok
 
 
 func _routes_use_split_edge(routes_snapshot: Dictionary, split: EdgeSplitMigration) -> bool:
@@ -257,11 +263,6 @@ func _routes_use_split_edge(routes_snapshot: Dictionary, split: EdgeSplitMigrati
 	return false
 
 
-func reset_congestion_visuals_for_run() -> void:
-	if congestion_visuals != null:
-		congestion_visuals.reset_for_run()
-
-
 func _finalize_topology_notifications() -> void:
 	if packet_system != null:
 		packet_system.on_topology_changed()
@@ -269,11 +270,6 @@ func _finalize_topology_notifications() -> void:
 		transformer_system.on_topology_changed()
 	if dispatcher != null:
 		dispatcher.mark_topology_dirty()
-
-
-func notify_topology_changed_legacy() -> void:
-	# Legacy entry point; same finalize path as graph-only topology notifications.
-	_finalize_topology_notifications()
 
 
 func notify_generators_changed() -> void:
@@ -331,9 +327,17 @@ func expand_playfield(cells_per_axis: int) -> void:
 	if grid == null:
 		return
 	grid.expand_field(cells_per_axis, cells_per_axis)
+
+
+func unlock_next_playfield_region(cells_per_axis: int = 1) -> bool:
 	var map_runtime = get_node_or_null("/root/MapRuntime")
 	if map_runtime != null and map_runtime.active:
-		map_runtime.sync_playable_from_grid(grid)
+		if map_runtime.unlock_next_region(cells_per_axis):
+			refresh_grid_bounds()
+			return true
+		return false
+	expand_playfield(cells_per_axis)
+	return true
 
 
 func _game_state_normal() -> bool:
@@ -366,8 +370,10 @@ func register_infrastructure(entity: Entity) -> void:
 			_register_sink_entity(existing_node_id, entity)
 		elif kind == GraphNodeKind.Kind.GENERATOR and existing_node_id > 0:
 			_register_generator_entity(existing_node_id, entity)
+			_apply_placed_infrastructure_zone(existing_node_id, entity)
 		elif kind == GraphNodeKind.Kind.TRANSFORMER and existing_node_id > 0:
 			_register_transformer_entity(existing_node_id, entity)
+			_apply_placed_infrastructure_zone(existing_node_id, entity)
 		return
 
 	var existing = graph.get_node_at_cell(entity.grid_position)
@@ -387,8 +393,10 @@ func register_infrastructure(entity: Entity) -> void:
 		_register_sink_entity(node_id, entity)
 	elif kind == GraphNodeKind.Kind.GENERATOR and node_id > 0:
 		_register_generator_entity(node_id, entity)
+		_apply_placed_infrastructure_zone(node_id, entity)
 	elif kind == GraphNodeKind.Kind.TRANSFORMER and node_id > 0:
 		_register_transformer_entity(node_id, entity)
+		_apply_placed_infrastructure_zone(node_id, entity)
 
 	_bind_entity_proxy(entity, node_id)
 
@@ -406,11 +414,15 @@ func unregister_infrastructure(entity: Entity) -> void:
 				sinks.unregister_sink(node_id)
 			elif node.get_kind() == GraphNodeKind.Kind.GENERATOR:
 				_handle_generator_unavailable(node_id, "generator_unregistered")
+				if zone_placement != null:
+					zone_placement.clear_infrastructure_zone(node_id)
 				upgrade_service.on_infrastructure_unregistered(node_id)
 				generators.unregister_generator(node_id)
 				notify_generators_changed()
 			elif node.get_kind() == GraphNodeKind.Kind.TRANSFORMER:
 				_handle_transformer_unavailable(node_id, "transformer_unregistered")
+				if zone_placement != null:
+					zone_placement.clear_infrastructure_zone(node_id)
 				upgrade_service.on_infrastructure_unregistered(node_id)
 				transformers.unregister_transformer(node_id)
 				notify_transformers_changed()
@@ -459,12 +471,15 @@ func _register_sink_entity(node_id: int, entity: Entity) -> void:
 
 
 func _register_transformer_entity(node_id: int, entity: Entity) -> void:
-	var input_tier: int = 1
-	var output_tier: int = 2
-	if entity is Transformer:
-		input_tier = entity.input_tier
-		output_tier = entity.output_tier
-	transformers.register_transformer(node_id, input_tier, output_tier)
+	if entity is Transformer and entity.is_generic:
+		transformers.register_generic_transformer(node_id, entity.direction)
+	else:
+		var input_tier: int = 1
+		var output_tier: int = 2
+		if entity is Transformer:
+			input_tier = entity.input_tier
+			output_tier = entity.output_tier
+		transformers.register_transformer(node_id, input_tier, output_tier)
 	transformer_system.on_transformer_registered(node_id)
 	upgrade_service.on_infrastructure_registered(node_id)
 	notify_transformers_changed()
@@ -484,6 +499,35 @@ func _handle_transformer_unavailable(node_id: int, reason: String) -> void:
 			packet_system.destroy_packet(packet_id, reason)
 	if dispatcher != null:
 		dispatcher.mark_transformers_dirty()
+
+
+func reapply_infrastructure_zones() -> void:
+	var grid = get_node_or_null("/root/GridManager")
+	if grid == null:
+		return
+	if zone_placement != null:
+		zone_placement.begin_bulk_zone_update()
+	for cell in grid.grid.keys():
+		var entity: Entity = grid.get_infrastructure(cell)
+		if entity == null:
+			continue
+		var node_id: int = binding.get_node_id(entity) if binding != null else -1
+		if node_id <= 0:
+			continue
+		_apply_placed_infrastructure_zone(node_id, entity)
+	if zone_placement != null:
+		zone_placement.end_bulk_zone_update()
+
+
+func _apply_placed_infrastructure_zone(node_id: int, entity: Entity) -> void:
+	if zone_placement == null or entity == null:
+		return
+	var tier: int = 0
+	if entity.has_method("infrastructure_zone_tier"):
+		tier = int(entity.infrastructure_zone_tier())
+	if not EnergyTier.is_zone_visual_tier(tier):
+		return
+	zone_placement.apply_infrastructure_zone(node_id, entity.grid_position, tier)
 
 
 func _register_generator_entity(node_id: int, entity: Entity) -> void:
@@ -528,24 +572,64 @@ func _kind_for_entity(entity: Entity):
 		return GraphNodeKind.Kind.SINK
 	if entity is Transformer:
 		return GraphNodeKind.Kind.TRANSFORMER
+	if entity is PowerLineTowerMarker:
+		return GraphNodeKind.Kind.POWER_LINE_TOWER
 	return null
 
 
 func clear_all_runtime_sinks() -> void:
+	clear_all_runtime_objects()
+
+
+func clear_all_runtime_objects() -> void:
+	if upgrade_service != null:
+		upgrade_service.cancel_placement_mode()
 	if run_director != null and run_director._development_system != null:
 		run_director._development_system.reset_for_run()
 	if dispatcher != null:
 		dispatcher.reset_for_run()
 	if packet_system != null:
 		packet_system.reset_for_run()
+	if generator_system != null:
+		generator_system.reset_for_run()
+	if transformer_system != null:
+		transformer_system.reset_for_run()
 	if sinks != null:
 		for sink_node_id in sinks.get_all_sink_node_ids():
 			sinks.unregister_sink(sink_node_id)
 		sinks.reset_for_run()
+	if generators != null:
+		generators.clear()
+	if transformers != null:
+		transformers.clear()
+	if binding != null:
+		binding.clear_all()
+	if graph != null:
+		graph.clear()
+	if placement != null:
+		if placement.has_method("reset_for_run"):
+			placement.reset_for_run()
+		if placement.has_method("clear_all_run_visuals"):
+			placement.clear_all_run_visuals()
+	reset_wire_flow_visual()
 	var grid = get_node_or_null("/root/GridManager")
-	if grid != null and grid.has_method("clear_all_runtime_sinks"):
-		grid.clear_all_runtime_sinks(self)
+	if grid != null and grid.has_method("clear_all_runtime_objects"):
+		grid.clear_all_runtime_objects(self)
+	elif grid != null:
+		if grid.has_method("clear_infrastructure"):
+			grid.clear_infrastructure(self)
+		if grid.has_method("clear_all_runtime_sinks"):
+			grid.clear_all_runtime_sinks(self)
+	var input_manager = get_node_or_null("/root/InputManager")
+	if input_manager != null and input_manager.has_method("reset_previews_for_run"):
+		input_manager.reset_previews_for_run()
 
 
 func _exit_tree() -> void:
-	clear_all_runtime_sinks()
+	clear_all_runtime_objects()
+	var grid = get_node_or_null("/root/GridManager")
+	if grid != null:
+		if grid.has_method("clear_level_simulation_reference"):
+			grid.clear_level_simulation_reference()
+		elif grid.has_method("register_level_simulation"):
+			grid.register_level_simulation(null)

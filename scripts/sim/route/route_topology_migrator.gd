@@ -31,12 +31,12 @@ static func build_split_replacements(
 			continue
 		var replacement: CommittedRoute = replacement_for_edge_split(graph, route, split)
 		if replacement == null:
-			return {}
+			continue
 		if preview:
 			if not _validate_replacement_preview(replacement, split):
-				return {}
+				continue
 		elif not _validate_replacement(graph, replacement):
-			return {}
+			continue
 		replacements[route_id] = replacement
 	return replacements
 

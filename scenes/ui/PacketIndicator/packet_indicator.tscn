@@ -1,31 +1,37 @@
-[gd_scene load_steps=6 format=3 uid="uid://c8pktind7scene"]
+[gd_scene format=3 uid="uid://7x656hn32mxi"]
 
 [ext_resource type="Script" uid="uid://bmxmbw1i32kho" path="res://scenes/ui/PacketIndicator/packet_indicator.gd" id="1"]
 [ext_resource type="Shader" uid="uid://bgpnr4o333q2y" path="res://scenes/ui/PacketIndicator/radial_packet_fill.gdshader" id="2"]
-[ext_resource type="Shader" path="res://scenes/ui/PacketIndicator/packet_silhouette_colour.gdshader" id="3"]
+[ext_resource type="Shader" uid="uid://k2pk83r0m5k" path="res://scenes/ui/PacketIndicator/packet_silhouette_colour.gdshader" id="3"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_background"]
 shader = ExtResource("3")
+shader_parameter/fill_colour = Color(1, 1, 1, 1)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_progress"]
 shader = ExtResource("2")
 shader_parameter/progress = 1.0
 shader_parameter/clockwise = true
+shader_parameter/removal_mode = false
+shader_parameter/fill_colour = Color(1, 1, 1, 1)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_failure"]
 shader = ExtResource("2")
 shader_parameter/progress = 0.0
 shader_parameter/clockwise = true
+shader_parameter/removal_mode = false
+shader_parameter/fill_colour = Color(1, 1, 1, 1)
 
-[node name="Root" type="Control"]
+[node name="Root" type="Control" unique_id=1809745102]
 custom_minimum_size = Vector2(16, 16)
 layout_mode = 3
 anchors_preset = 0
 offset_right = 16.0
 offset_bottom = 16.0
+mouse_filter = 2
 script = ExtResource("1")
 
-[node name="BackgroundShape" type="TextureRect" parent="."]
+[node name="BackgroundShape" type="TextureRect" parent="." unique_id=1666188154]
 material = SubResource("ShaderMaterial_background")
 layout_mode = 1
 anchors_preset = 15
@@ -36,7 +42,7 @@ grow_vertical = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="ProgressShape" type="TextureRect" parent="."]
+[node name="ProgressShape" type="TextureRect" parent="." unique_id=430544084]
 material = SubResource("ShaderMaterial_progress")
 layout_mode = 1
 anchors_preset = 15
@@ -47,21 +53,9 @@ grow_vertical = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="FailureOverlay" type="TextureRect" parent="."]
+[node name="FailureOverlay" type="TextureRect" parent="." unique_id=1819694273]
 visible = false
 material = SubResource("ShaderMaterial_failure")
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-expand_mode = 1
-stretch_mode = 5
-
-[node name="OutlineShape" type="TextureRect" parent="."]
-visible = false
-material = SubResource("ShaderMaterial_background")
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0

@@ -1,7 +1,10 @@
 extends RefCounted
 class_name ZoneRegionVisual
 
-const CORNER_ARC_SEGMENTS := 6
+const TerritoryVisualsScript = preload("res://scripts/map/territory_visuals.gd")
+const MapRuntimeAccess = preload("res://scripts/map/map_runtime_access.gd")
+const GlobalColoursScript = preload("res://autoloader/GlobalColours.gd")
+const CORNER_ARC_SEGMENTS := 5
 
 
 static func draw_placed_regions(
@@ -14,16 +17,15 @@ static func draw_placed_regions(
 	for tier_key in cells_by_tier.keys():
 		var tier: int = int(tier_key)
 		var cell_set: Dictionary = cells_by_tier[tier_key]
-		for component in _connected_components(cell_set):
-			_draw_component(
-				canvas,
-				component,
-				tier,
-				cell_size,
-				corner_radius,
-				outline_width,
-				false,
-			)
+		_draw_component(
+			canvas,
+			cell_set,
+			tier,
+			cell_size,
+			corner_radius,
+			outline_width,
+			false,
+		)
 
 
 static func draw_preview_region(
@@ -59,188 +61,232 @@ static func _draw_component(
 ) -> void:
 	if cell_set.is_empty():
 		return
-	var fill := GlobalColours.tier_fill(tier)
-	var outline := GlobalColours.tier_outline(tier)
+	var fill := GlobalColoursScript.tier_fill(tier)
+	var outline := GlobalColoursScript.tier_outline(tier)
 	if is_preview:
-		fill.a = GlobalColours.ZONE_PREVIEW_FILL_ALPHA if preview_valid else 0.12
-		outline.a = GlobalColours.ZONE_PREVIEW_OUTLINE_ALPHA if preview_valid else 0.35
+		fill.a = GlobalColoursScript.ZONE_PREVIEW_FILL_ALPHA if preview_valid else 0.12
+		outline.a = GlobalColoursScript.ZONE_PREVIEW_OUTLINE_ALPHA if preview_valid else 0.35
 		if not preview_valid:
-			outline = GlobalColours.WIRE_PREVIEW_INVALID
+			outline = GlobalColoursScript.WIRE_PREVIEW_INVALID
 			outline.a = 0.55
 	else:
-		fill.a = GlobalColours.ZONE_FILL_ALPHA
-		outline.a = GlobalColours.ZONE_OUTLINE_ALPHA
+		fill.a = GlobalColoursScript.ZONE_FILL_ALPHA
+		outline.a = GlobalColoursScript.ZONE_OUTLINE_ALPHA
 
-	var radius: float = minf(corner_radius, cell_size.x * 0.42)
-	var outline_points := _build_rounded_outline(cell_set, cell_size, radius)
-	if outline_points.size() >= 3:
-		canvas.draw_colored_polygon(outline_points, fill)
-		var closed := outline_points.duplicate()
-		closed.append(outline_points[0])
-		canvas.draw_polyline(closed, outline, outline_width, true)
-
-
-static func _build_rounded_outline(
-	cell_set: Dictionary,
-	cell_size: Vector2,
-	corner_radius: float,
-) -> PackedVector2Array:
-	var edges: Array = _collect_exterior_edges(cell_set)
-	if edges.is_empty():
-		return PackedVector2Array()
-	var loop: PackedVector2Array = _chain_edges_to_polygon(edges)
-	if loop.size() < 3:
-		return loop
-	return _round_orthogonal_corners(loop, corner_radius)
-
-
-static func _collect_exterior_edges(cell_set: Dictionary) -> Array:
-	var edges: Array = []
+	var radius: float = minf(corner_radius, minf(cell_size.x, cell_size.y) * 0.42)
 	for key in cell_set.keys():
 		var coord: Vector2i = key as Vector2i
-		var x: int = coord.x
-		var y: int = coord.y
-		if not cell_set.has(Vector2i(x, y - 1)):
-			edges.append({"from": Vector2i(x, y), "to": Vector2i(x + 1, y)})
-		if not cell_set.has(Vector2i(x + 1, y)):
-			edges.append({"from": Vector2i(x + 1, y), "to": Vector2i(x + 1, y + 1)})
-		if not cell_set.has(Vector2i(x, y + 1)):
-			edges.append({"from": Vector2i(x + 1, y + 1), "to": Vector2i(x, y + 1)})
-		if not cell_set.has(Vector2i(x - 1, y)):
-			edges.append({"from": Vector2i(x, y + 1), "to": Vector2i(x, y)})
-	return edges
+		var cell_fill := fill
+		var cell_outline := outline
+		var map_runtime = MapRuntimeAccess.get_runtime()
+		if not is_preview and map_runtime != null and map_runtime.active:
+			var state: int = map_runtime.get_territory_state(coord)
+			var fill_alpha: float = cell_fill.a
+			var outline_alpha: float = cell_outline.a
+			cell_fill = TerritoryVisualsScript.apply(cell_fill, state)
+			cell_outline = TerritoryVisualsScript.apply(cell_outline, state)
+			cell_fill.a = fill_alpha
+			cell_outline.a = outline_alpha
+		var points := _build_cell_polygon(cell_set, coord, cell_size, radius)
+		if points.size() < 3:
+			continue
+		canvas.draw_colored_polygon(points, cell_fill)
+		_draw_cell_exterior_outline(
+			canvas,
+			cell_set,
+			coord,
+			cell_size,
+			radius,
+			cell_outline,
+			outline_width,
+		)
 
 
-static func _chain_edges_to_polygon(edges: Array) -> PackedVector2Array:
-	var next_by_corner: Dictionary = {}
-	for edge in edges:
-		next_by_corner[edge["from"]] = edge["to"]
-
-	var start: Vector2i = edges[0]["from"]
-	for edge in edges:
-		for corner in [edge["from"], edge["to"]]:
-			if corner.y < start.y or (corner.y == start.y and corner.x < start.x):
-				start = corner
-
-	var loop := PackedVector2Array()
-	var current: Vector2i = start
-	var guard: int = 0
-	while guard < 4096:
-		loop.append(_corner_to_world(current))
-		if not next_by_corner.has(current):
-			break
-		var next_corner: Vector2i = next_by_corner[current]
-		if next_corner == start:
-			break
-		current = next_corner
-		guard += 1
-	return loop
-
-
-static func _corner_to_world(corner: Vector2i) -> Vector2:
-	var center := GridManager.grid_to_world(Vector3i(corner.x, corner.y, GameState.BASE))
-	return center - GridManager.cell_size * 0.5
-
-
-static func _round_orthogonal_corners(
-	points: PackedVector2Array,
+static func _build_cell_polygon(
+	cell_set: Dictionary,
+	coord: Vector2i,
+	cell_size: Vector2,
 	radius: float,
 ) -> PackedVector2Array:
-	if points.size() < 3:
+	var x: int = coord.x
+	var y: int = coord.y
+	var has_up := cell_set.has(Vector2i(x, y - 1))
+	var has_down := cell_set.has(Vector2i(x, y + 1))
+	var has_left := cell_set.has(Vector2i(x - 1, y))
+	var has_right := cell_set.has(Vector2i(x + 1, y))
+
+	var center := GridManager.grid_to_world(Vector3i(x, y, GameState.BASE))
+	var half := cell_size * 0.5
+	var left: float = center.x - half.x
+	var top: float = center.y - half.y
+	var right: float = center.x + half.x
+	var bottom: float = center.y + half.y
+	var r: float = minf(radius, minf(half.x, half.y) * 0.48)
+
+	return _rounded_rect_points(
+		left,
+		top,
+		right,
+		bottom,
+		r,
+		not has_up and not has_left,
+		not has_up and not has_right,
+		not has_down and not has_right,
+		not has_down and not has_left,
+	)
+
+
+static func _draw_cell_exterior_outline(
+	canvas: CanvasItem,
+	cell_set: Dictionary,
+	coord: Vector2i,
+	cell_size: Vector2,
+	radius: float,
+	color: Color,
+	width: float,
+) -> void:
+	var x: int = coord.x
+	var y: int = coord.y
+	var has_up := cell_set.has(Vector2i(x, y - 1))
+	var has_down := cell_set.has(Vector2i(x, y + 1))
+	var has_left := cell_set.has(Vector2i(x - 1, y))
+	var has_right := cell_set.has(Vector2i(x + 1, y))
+	var round_tl := not has_up and not has_left
+	var round_tr := not has_up and not has_right
+	var round_br := not has_down and not has_right
+	var round_bl := not has_down and not has_left
+
+	var center := GridManager.grid_to_world(Vector3i(x, y, GameState.BASE))
+	var half := cell_size * 0.5
+	var left: float = center.x - half.x
+	var top: float = center.y - half.y
+	var right: float = center.x + half.x
+	var bottom: float = center.y + half.y
+	var r: float = maxf(0.0, minf(radius, minf(half.x, half.y) * 0.48))
+
+	if round_tl:
+		_draw_polyline(canvas, _arc_points(Vector2(left + r, top + r), r, PI, PI * 1.5), color, width)
+	if round_tr:
+		_draw_polyline(canvas, _arc_points(Vector2(right - r, top + r), r, PI * 1.5, TAU), color, width)
+	if round_br:
+		_draw_polyline(canvas, _arc_points(Vector2(right - r, bottom - r), r, 0.0, PI * 0.5), color, width)
+	if round_bl:
+		_draw_polyline(canvas, _arc_points(Vector2(left + r, bottom - r), r, PI * 0.5, PI), color, width)
+
+	if not has_up:
+		var top_edge := PackedVector2Array()
+		top_edge.append(Vector2(left + r, top) if round_tl else Vector2(left, top))
+		top_edge.append(Vector2(right - r, top) if round_tr else Vector2(right, top))
+		_draw_polyline(canvas, top_edge, color, width)
+
+	if not has_right:
+		var right_edge := PackedVector2Array()
+		right_edge.append(Vector2(right, top + r) if round_tr else Vector2(right, top))
+		right_edge.append(Vector2(right, bottom - r) if round_br else Vector2(right, bottom))
+		_draw_polyline(canvas, right_edge, color, width)
+
+	if not has_down:
+		var bottom_edge := PackedVector2Array()
+		bottom_edge.append(Vector2(right - r, bottom) if round_br else Vector2(right, bottom))
+		bottom_edge.append(Vector2(left + r, bottom) if round_bl else Vector2(left, bottom))
+		_draw_polyline(canvas, bottom_edge, color, width)
+
+	if not has_left:
+		var left_edge := PackedVector2Array()
+		left_edge.append(Vector2(left, bottom - r) if round_bl else Vector2(left, bottom))
+		left_edge.append(Vector2(left, top + r) if round_tl else Vector2(left, top))
+		_draw_polyline(canvas, left_edge, color, width)
+
+
+static func _draw_polyline(
+	canvas: CanvasItem,
+	points: PackedVector2Array,
+	color: Color,
+	width: float,
+) -> void:
+	if points.size() >= 2:
+		canvas.draw_polyline(points, color, width, false)
+
+
+static func _arc_points(
+	center: Vector2,
+	radius: float,
+	start_angle: float,
+	end_angle: float,
+) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var steps: int = maxi(2, CORNER_ARC_SEGMENTS)
+	for step in range(steps + 1):
+		var t: float = float(step) / float(steps)
+		var angle: float = lerpf(start_angle, end_angle, t)
+		points.append(center + Vector2(cos(angle), sin(angle)) * radius)
+	return points
+
+
+static func _rounded_rect_points(
+	left: float,
+	top: float,
+	right: float,
+	bottom: float,
+	radius: float,
+	round_tl: bool,
+	round_tr: bool,
+	round_br: bool,
+	round_bl: bool,
+) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var r: float = maxf(0.0, minf(radius, minf(right - left, bottom - top) * 0.5))
+
+	if r <= 0.5:
+		points.append(Vector2(left, top))
+		points.append(Vector2(right, top))
+		points.append(Vector2(right, bottom))
+		points.append(Vector2(left, bottom))
 		return points
-	var clockwise := _polygon_is_clockwise(points)
-	var rounded := PackedVector2Array()
-	var count: int = points.size()
-	for i in range(count):
-		var prev: Vector2 = points[(i - 1 + count) % count]
-		var curr: Vector2 = points[i]
-		var next: Vector2 = points[(i + 1) % count]
-		var incoming: Vector2 = (curr - prev).normalized()
-		var outgoing: Vector2 = (next - curr).normalized()
-		if absf(incoming.dot(outgoing)) > 0.05:
-			rounded.append(curr)
-			continue
-		var turn: float = incoming.x * outgoing.y - incoming.y * outgoing.x
-		var is_convex: bool = turn > 0.0 if not clockwise else turn < 0.0
-		if not is_convex:
-			rounded.append(curr)
-			continue
-		var max_trim: float = minf(
-			prev.distance_to(curr) * 0.48,
-			next.distance_to(curr) * 0.48,
-		)
-		var trim: float = minf(radius, max_trim)
-		if trim <= 0.5:
-			rounded.append(curr)
-			continue
-		var arc_start: Vector2 = curr + incoming * trim
-		var arc_end: Vector2 = curr + outgoing * trim
-		var bisector: Vector2 = incoming - outgoing
-		if bisector.length_squared() < 0.001:
-			rounded.append(curr)
-			continue
-		var arc_center: Vector2 = curr + bisector.normalized() * trim * sqrt(2.0)
-		rounded.append(arc_start)
-		_append_outward_arc(rounded, arc_center, arc_start, arc_end, trim)
-	return rounded
+
+	if round_tl:
+		_append_arc(points, Vector2(left + r, top + r), r, PI, PI * 1.5)
+	else:
+		points.append(Vector2(left, top))
+
+	if round_tr:
+		points.append(Vector2(right - r, top))
+		_append_arc(points, Vector2(right - r, top + r), r, PI * 1.5, TAU)
+	else:
+		points.append(Vector2(right, top))
+
+	if round_br:
+		points.append(Vector2(right, bottom - r))
+		_append_arc(points, Vector2(right - r, bottom - r), r, 0.0, PI * 0.5)
+	else:
+		points.append(Vector2(right, bottom))
+
+	if round_bl:
+		points.append(Vector2(left + r, bottom))
+		_append_arc(points, Vector2(left + r, bottom - r), r, PI * 0.5, PI)
+	else:
+		points.append(Vector2(left, bottom))
+
+	if round_tl:
+		points.append(Vector2(left, top + r))
+
+	return points
 
 
-static func _polygon_is_clockwise(points: PackedVector2Array) -> bool:
-	var sum: float = 0.0
-	for i in range(points.size()):
-		var p1: Vector2 = points[i]
-		var p2: Vector2 = points[(i + 1) % points.size()]
-		sum += (p2.x - p1.x) * (p2.y + p1.y)
-	return sum > 0.0
-
-
-static func _append_outward_arc(
+static func _append_arc(
 	points: PackedVector2Array,
 	center: Vector2,
-	start: Vector2,
-	end: Vector2,
-	arc_radius: float,
+	radius: float,
+	start_angle: float,
+	end_angle: float,
 ) -> void:
-	var start_angle: float = (start - center).angle()
-	var end_angle: float = (end - center).angle()
-	var delta: float = end_angle - start_angle
-	while delta <= -PI:
-		delta += TAU
-	while delta > PI:
-		delta -= TAU
-	if absf(delta) > PI * 0.5:
-		if delta > 0.0:
-			delta -= TAU
-		else:
-			delta += TAU
 	var steps: int = maxi(2, CORNER_ARC_SEGMENTS)
-	for step in range(1, steps):
+	for step in range(steps + 1):
+		if step == 0 and not points.is_empty():
+			continue
 		var t: float = float(step) / float(steps)
-		var angle: float = start_angle + delta * t
-		points.append(center + Vector2(cos(angle), sin(angle)) * arc_radius)
-	points.append(end)
-
-
-static func _connected_components(cell_set: Dictionary) -> Array:
-	var unvisited: Dictionary = cell_set.duplicate()
-	var components: Array = []
-	while not unvisited.is_empty():
-		var start: Vector2i = unvisited.keys()[0]
-		var component: Dictionary = {}
-		var queue: Array[Vector2i] = [start]
-		unvisited.erase(start)
-		component[start] = true
-		while not queue.is_empty():
-			var current: Vector2i = queue.pop_front()
-			for offset in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
-				var neighbor: Vector2i = current + offset
-				if not unvisited.has(neighbor):
-					continue
-				unvisited.erase(neighbor)
-				component[neighbor] = true
-				queue.append(neighbor)
-		components.append(component)
-	return components
+		var angle: float = lerpf(start_angle, end_angle, t)
+		points.append(center + Vector2(cos(angle), sin(angle)) * radius)
 
 
 static func cell_set_from_cells(cells: Array) -> Dictionary:
@@ -253,11 +299,28 @@ static func cell_set_from_cells(cells: Array) -> Dictionary:
 	return set
 
 
+static func group_coords_by_tier(coords: Dictionary, get_tier_fn: Callable) -> Dictionary:
+	var by_tier: Dictionary = {}
+	for key in coords.keys():
+		var coord: Vector2i = key as Vector2i
+		var tier: int = int(get_tier_fn.call(Vector3i(coord.x, coord.y, GameState.BASE)))
+		if tier <= 0:
+			continue
+		if not by_tier.has(tier):
+			by_tier[tier] = {}
+		by_tier[tier][coord] = true
+	return by_tier
+
+
 static func collect_cells_by_tier(get_tier_fn: Callable) -> Dictionary:
 	var by_tier: Dictionary = {}
-	var draw_range := GridManager.draw_range
-	var half_width: int = draw_range.x / 2
-	var half_height: int = draw_range.y / 2
+	var half_width: int = GridManager.draw_range.x / 2
+	var half_height: int = GridManager.draw_range.y / 2
+	var map_runtime = MapRuntimeAccess.get_runtime()
+	if map_runtime != null and map_runtime.active:
+		var visual_half: Vector2i = map_runtime.get_visual_half_extents()
+		half_width = visual_half.x
+		half_height = visual_half.y
 	for x in range(-half_width, half_width + 1):
 		for y in range(-half_height, half_height + 1):
 			var cell := Vector3i(x, y, GameState.BASE)

@@ -8,7 +8,7 @@ const GAME_STATE_REWARD_SELECT := 2
 var _runner: TestSuiteRunner
 
 var ProgressionSystem
-var ProgressionDefaults
+var RewardProgressionConfig
 var SimulationPauseSnapshot
 var RewardType
 var ProgressionSimStub
@@ -37,7 +37,7 @@ func _load_scripts() -> void:
 	var prog_dir := root_dir.path_join("scripts/progression/")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 	ProgressionSystem = load(prog_dir.path_join("progression_system.gd"))
-	ProgressionDefaults = load(prog_dir.path_join("progression_defaults.gd"))
+	RewardProgressionConfig = load(prog_dir.path_join("reward_progression_config.gd"))
 	SimulationPauseSnapshot = load(prog_dir.path_join("simulation_pause_snapshot.gd"))
 	RewardType = load(prog_dir.path_join("reward_type.gd"))
 	ProgressionSimStub = load("res://tests/sim/stubs/progression_sim_stub.gd")
@@ -60,7 +60,7 @@ func _make_system():
 	sim.game_state_node = GameStateStub.new()
 	sim.game_state_node.game_state = GAME_STATE_NORMAL
 	var system = ProgressionSystem.new()
-	system.configure(sim, ProgressionDefaults.build_default_library())
+	system.configure(sim, RewardProgressionConfig.build_library())
 	return {"system": system, "sim": sim}
 
 
@@ -77,7 +77,7 @@ func _run_pause_tests() -> void:
 		var sim = ctx.sim
 		var gs = sim.game_state_node
 
-		_grant_progress(system, 12)
+		_grant_progress(system, 20)
 		_runner.assert_eq(gs.game_state, GAME_STATE_REWARD_SELECT, "PP1 reward select state")
 		_runner.assert_true(sim.sinks.paused, "PP2 sinks paused for reward")
 		_runner.assert_true(sim.dispatcher.paused, "PP3 dispatcher paused for reward")
@@ -101,8 +101,8 @@ func _run_pause_tests() -> void:
 		_runner.assert_true(sim.packet_system.paused, "PP14 packet pause restored true")
 
 		var system_b = _make_system().system
-		_grant_progress(system_b, 12)
-		_grant_progress(system_b, 12)
+		_grant_progress(system_b, 20)
+		_grant_progress(system_b, 30)
 		var pending: int = int(system_b.get_snapshot().get("pending_reward_count", 0))
 		_runner.assert_eq(pending, 2, "PP15 multiple rewards queued")
 		system_b.resolve_current_reward(0)

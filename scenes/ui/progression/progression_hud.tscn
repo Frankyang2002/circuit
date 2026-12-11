@@ -1,7 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://v402fwgbpbv1"]
 
-[ext_resource type="Script" path="res://scenes/ui/progression/progression_hud.gd" id="1"]
+[ext_resource type="Script" uid="uid://ccak004fqvtgp" path="res://scenes/ui/progression/progression_hud.gd" id="1"]
 
-[node name="ProgressionHud" type="CanvasLayer"]
+[node name="ProgressionHud" type="CanvasLayer" unique_id=1831033209]
 layer = 15
 script = ExtResource("1")

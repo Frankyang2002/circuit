@@ -20,6 +20,9 @@ enum TriggerType {
 @export var tier_5_weight: float = 0.0
 
 @export var active_sink_cap: int = 99
+## When true, active_sink_cap is a safety guard only; spawning continues until emergency cap.
+@export var continuous_sink_spawning: bool = false
+## Free Play / Daily random interval. Campaign ignores these and uses GameBalance.sink_spawn_intervals.
 @export var spawn_interval_min: float = 10.0
 @export var spawn_interval_max: float = 15.0
 @export var sink_powered_duration_multiplier: float = 1.0
@@ -49,6 +52,7 @@ func duplicate_config() -> SpawnPhaseConfig:
 	copy.tier_4_weight = tier_4_weight
 	copy.tier_5_weight = tier_5_weight
 	copy.active_sink_cap = active_sink_cap
+	copy.continuous_sink_spawning = continuous_sink_spawning
 	copy.spawn_interval_min = spawn_interval_min
 	copy.spawn_interval_max = spawn_interval_max
 	copy.sink_powered_duration_multiplier = sink_powered_duration_multiplier

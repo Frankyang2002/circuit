@@ -1,0 +1,115 @@
+[1mdiff --git a/project.godot b/project.godot[m
+[1mindex 2189251..89f4ae4 100644[m
+[1m--- a/project.godot[m
+[1m+++ b/project.godot[m
+[36m@@ -8,96 +8,26 @@[m
+ [m
+ config_version=5[m
+ [m
+[31m-[animation][m
+[31m-[m
+[31m-compatibility/default_parent_skeleton_in_mesh_instance_3d=true[m
+[32m+[m[32mrinventory_slot_10={[m
+[32m+[m[32m"deadzone": 0.5,[m
+[32m+[m[32m"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":80,"key_label":0,"unicode":112,"location":0,"echo":false,"script":null)[m
+[32m+[m[32m][m
+[32m+[m[32m}[m
+ [m
+ [application][m
+ [m
+[31m-config/name="circuit"[m
+[31m-config/version="0.1.0-dev"[m
+[31m-run/main_scene="res://scenes/menu/main_menu.tscn"[m
+[31m-config/features=PackedStringArray("4.7", "Forward Plus")[m
+[31m-config/icon="res://icon.svg"[m
+[32m+[m[32mrun/main_scene="uid://dmnuyj20iu76f"[m
+[32m+[m[32mconfig/features=PackedStringArray("4.7")[m
+ [m
+ [autoload][m
+ [m
+[31m-GameState="*res://autoloader/GameState.gd"[m
+[31m-GlobalColours="*res://autoloader/GlobalColours.gd"[m
+[31m-MapRuntime="*res://autoloader/MapRuntime.gd"[m
+[31m-MapTerrainColours="*res://autoloader/MapTerrainColours.gd"[m
+[31m-GridManager="*res://autoloader/GridManager.gd"[m
+[31m-InputManager="*res://autoloader/InputManager.gd"[m
+[31m-SceneManager="*res://autoloader/SceneManager.gd"[m
+[31m-[m
+[31m-[debug][m
+[31m-[m
+[31m-file_logging/enable_file_logging=true[m
+[31m-[m
+[31m-[display][m
+[31m-[m
+[31m-window/size/viewport_width=1920[m
+[31m-window/size/viewport_height=1080[m
+[31m-window/subwindows/embed_subwindows=false[m
+[31m-window/stretch/mode="viewport"[m
+[31m-[m
+[31m-[gui][m
+[31m-[m
+[31m-theme/custom="res://resources/ui/powergrid_ui_theme.tres"[m
+[31m-theme/custom_font="uid://cwfnwv020qqm7"[m
+[31m-[m
+[31m-[input][m
+[31m-[m
+[31m-inventory_slot_1={[m
+[31m-"deadzone": 0.5,[m
+[31m-"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":81,"key_label":0,"unicode":113,"location":0,"echo":false,"script":null)[m
+[31m-][m
+[31m-}[m
+[31m-inventory_slot_2={[m
+[31m-"deadzone": 0.5,[m
+[31m-"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":87,"key_label":0,"unicode":119,"location":0,"echo":false,"script":null)[m
+[31m-][m
+[31m-}[m
+[31m-inventory_slot_3={[m
+[31m-"deadzone": 0.5,[m
+[31m-"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":69,"key_label":0,"unicode":101,"location":0,"echo":false,"script":null)[m
+[31m-][m
+[31m-}[m
+[31m-inventory_slot_4={[m
+[31m-"deadzone": 0.5,[m
+[31m-"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":82,"key_label":0,"unicode":114,"location":0,"echo":false,"script":null)[m
+[31m-][m
+[31m-}[m
+[31m-inventory_slot_5={[m
+[31m-"deadzone": 0.5,[m
+[31m-"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":84,"key_label":0,"unicode":116,"location":0,"echo":false,"script":null)[m
+[31m-][m
+[31m-}[m
+[31m-inventory_slot_6={[m
+[31m-"deadzone": 0.5,[m
+[31m-"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":89,"key_label":0,"unicode":121,"location":0,"echo":false,"script":null)[m
+[31m-][m
+[31m-}[m
+[31m-inventory_slot_7={[m
+[31m-"deadzone": 0.5,[m
+[31m-"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":85,"key_label":0,"unicode":117,"location":0,"echo":false,"script":null)[m
+[31m-][m
+[31m-}[m
+[31m-inventory_slot_8={[m
+[31m-"deadzone": 0.5,[m
+[31m-"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":73,"key_label":0,"unicode":105,"location":0,"echo":false,"script":null)[m
+[31m-][m
+[31m-}[m
+[31m-inventory_slot_9={[m
+[31m-"deadzone": 0.5,[m
+[31m-"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":79,"key_label":0,"unicode":111,"location":0,"echo":false,"script":null)[m
+[31m-][m
+[31m-}[m
+[31m-inventory_slot_10={[m
+[31m-"deadzone": 0.5,[m
+[31m-"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":80,"key_label":0,"unicode":112,"location":0,"echo":false,"script":null)[m
+[31m-][m
+[31m-}[m
+[32m+[m[32mGameState="*uid://clbysq23iwn1g"[m
+[32m+[m[32mGlobalColours="*uid://cafva4ksmbab3"[m
+[32m+[m[32mGridManager="*uid://c7ugvuc7g1ds2"[m
+[32m+[m[32mInputManager="*uid://dqcwb5vr1cjv1"[m
+[32m+[m[32mMapRuntime="*uid://c03kjnmcniffs"[m
+[32m+[m[32mMapTerrainColours="*uid://dmn1w6lqiscuw"[m
+[32m+[m[32mSceneManager="*uid://dpob82dbr3umj"[m
+ [m
+ [rendering][m
+ [m

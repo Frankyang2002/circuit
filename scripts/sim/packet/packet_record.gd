@@ -3,6 +3,15 @@ class_name PacketRecord
 
 const PacketState = preload("packet_state.gd")
 
+enum PowerLinePhase {
+	NONE,
+	QUEUED,
+	LOADING,
+	TRAVELLING,
+	UNLOADING,
+	WAITING_TO_EXIT,
+}
+
 var packet_id: int = -1
 var request_id: int = -1
 var route_id: int = -1
@@ -22,6 +31,9 @@ var blocked_reason: String = ""
 var current_edge_id: int = -1
 var transformer_node_id: int = -1
 var transformer_job_id: int = -1
+var power_line_phase: int = PowerLinePhase.NONE
+var power_line_remaining: float = 0.0
+var power_line_phase_duration: float = 0.0
 
 
 func get_packet_id() -> int:
@@ -78,3 +90,11 @@ func get_blocked_reason() -> String:
 
 func get_current_edge_id() -> int:
 	return current_edge_id
+
+
+func get_power_line_phase() -> int:
+	return power_line_phase
+
+
+func is_travelling_on_power_line() -> bool:
+	return power_line_phase == PowerLinePhase.TRAVELLING

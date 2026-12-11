@@ -105,6 +105,21 @@ func is_transformer_after_edge(edge_index: int) -> bool:
 	return false
 
 
+func get_transformer_step_for_node(node_id: int):
+	for step in _steps:
+		if step is RouteStep and step.is_transformer() and step.get_transformer_node_id() == node_id:
+			return step
+	return null
+
+
+## Edge index leaving `node_id` (the hop after that node). -1 if missing or terminal.
+func get_outgoing_edge_index_from_node(node_id: int) -> int:
+	var node_index: int = _node_ids.find(node_id)
+	if node_index < 0 or node_index >= _edge_ids.size():
+		return -1
+	return node_index
+
+
 func get_transformer_step_at_node(node_index: int):
 	if node_index < 0 or node_index >= _steps.size():
 		return null

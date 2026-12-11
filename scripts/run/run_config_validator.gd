@@ -2,7 +2,7 @@ extends RefCounted
 class_name RunConfigValidator
 
 const EnergyTier = preload("../sim/energy/energy_tier.gd")
-const ProgressionDefaults = preload("../progression/progression_defaults.gd")
+const RewardProgressionConfig = preload("../progression/reward_progression_config.gd")
 const ProgressionValidator = preload("../progression/progression_validator.gd")
 const RewardType = preload("../progression/reward_type.gd")
 const SpawnPhaseConfig = preload("spawn_phase_config.gd")
@@ -12,8 +12,8 @@ const CampaignStarMath = preload("../level/campaign_star_math.gd")
 static func validate(config: RunConfig, grid_half_width: int = 9, grid_half_height: int = 5) -> Dictionary:
 	if config == null:
 		return {"ok": false, "reason": "missing_config"}
-	if config.failure_limit <= 0:
-		return {"ok": false, "reason": "failure_limit_must_be_positive"}
+	if config.starting_lives <= 0:
+		return {"ok": false, "reason": "starting_lives_must_be_positive"}
 	if config.starting_standard_wire < 0:
 		return {"ok": false, "reason": "negative_starting_inventory"}
 	if config.phases.is_empty():
@@ -21,23 +21,20 @@ static func validate(config: RunConfig, grid_half_width: int = 9, grid_half_heig
 	if config.phases[0].trigger_type != SpawnPhaseConfig.TriggerType.IMMEDIATE:
 		return {"ok": false, "reason": "first_phase_must_be_immediate"}
 
-	var library = ProgressionDefaults.build_default_library()
+	var library = RewardProgressionConfig.build_library()
 	var lib_validation: Dictionary = ProgressionValidator.validate_library(library)
 	if not lib_validation.get("ok", false):
 		return {"ok": false, "reason": "invalid_progression_library"}
 
 	var final_cycle = _find_cycle(library, config.final_progression_cycle_id)
 	if not config.campaign_level_id.is_empty():
-		if config.star_3_score > 0:
-			if not CampaignStarMath.validate_thresholds(
-				config.star_1_score,
-				config.star_2_score,
-				config.star_3_score,
-			):
-				return {"ok": false, "reason": "campaign_invalid_star_thresholds"}
-		elif config.target_power_delivered <= 0:
-			return {"ok": false, "reason": "campaign_missing_target_power"}
-	elif config.target_power_delivered > 0:
+		if not CampaignStarMath.validate_thresholds(
+			config.star_1_score,
+			config.star_2_score,
+			config.star_3_score,
+		):
+			return {"ok": false, "reason": "campaign_invalid_star_thresholds"}
+	elif not config.has_victory_condition:
 		pass
 	elif final_cycle == null:
 		return {"ok": false, "reason": "missing_final_progression_cycle"}
@@ -83,6 +80,16 @@ static func validate(config: RunConfig, grid_half_width: int = 9, grid_half_heig
 			return {"ok": false, "reason": "starting_sink_too_close_to_generator"}
 		occupied[sink_cell] = true
 
+	for transformer in config.starting_transformers:
+		if transformer == null:
+			return {"ok": false, "reason": "null_starting_transformer"}
+		var tx_cell: Vector3i = transformer.get_cell()
+		if not _cell_in_bounds(tx_cell, grid_half_width, grid_half_height):
+			return {"ok": false, "reason": "invalid_starting_transformer_cell_%s" % str(tx_cell)}
+		if occupied.has(tx_cell):
+			return {"ok": false, "reason": "duplicate_starting_cell_%s" % str(tx_cell)}
+		occupied[tx_cell] = true
+
 	for i in range(config.starting_sinks.size()):
 		for j in range(i + 1, config.starting_sinks.size()):
 			var a: Vector3i = config.starting_sinks[i].get_cell()
@@ -100,10 +107,12 @@ static func validate(config: RunConfig, grid_half_width: int = 9, grid_half_heig
 			return {"ok": false, "reason": "empty_phase_id_%d" % phase_index}
 		if phase.active_sink_cap <= 0:
 			return {"ok": false, "reason": "invalid_active_sink_cap_%s" % phase.phase_id}
-		if phase.spawn_interval_min <= 0.0 or phase.spawn_interval_max <= 0.0:
-			return {"ok": false, "reason": "invalid_spawn_interval_%s" % phase.phase_id}
-		if phase.spawn_interval_min > phase.spawn_interval_max:
-			return {"ok": false, "reason": "spawn_interval_min_gt_max_%s" % phase.phase_id}
+		var campaign_uses_global_curve: bool = not config.campaign_level_id.is_empty()
+		if not campaign_uses_global_curve:
+			if phase.spawn_interval_min <= 0.0 or phase.spawn_interval_max <= 0.0:
+				return {"ok": false, "reason": "invalid_spawn_interval_%s" % phase.phase_id}
+			if phase.spawn_interval_min > phase.spawn_interval_max:
+				return {"ok": false, "reason": "spawn_interval_min_gt_max_%s" % phase.phase_id}
 		if phase.min_duration < 0.0:
 			return {"ok": false, "reason": "negative_min_duration_%s" % phase.phase_id}
 
@@ -138,10 +147,14 @@ static func _find_cycle(library, cycle_id: String):
 
 
 static func _cycle_has_super(cycle) -> bool:
+	if cycle == null:
+		return false
 	for milestone in cycle.milestones:
 		if milestone != null and milestone.reward_type == RewardType.Type.SUPER:
 			return true
-	return false
+	return RewardProgressionConfig.cycle_would_be_super(
+		RewardProgressionConfig.cycle_index_from_id(cycle.cycle_id)
+	)
 
 
 static func _cell_in_bounds(cell: Vector3i, half_width: int, half_height: int) -> bool:

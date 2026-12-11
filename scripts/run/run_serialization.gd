@@ -50,9 +50,10 @@ static func load_into(director, data: Dictionary) -> Dictionary:
 	if bool(data.get("entity_snapshot_included", false)):
 		return {"ok": false, "reason": "entity_snapshot_not_supported"}
 	# entity_snapshot_included=false: not a resumable spatial save; graph/entities are absent.
-	push_warning(
-		"RunSerialization: spatial entity snapshot absent; wires, sink positions, packets, and routes are not restored."
-	)
+	if not bool(data.get("suppress_spatial_warning", false)):
+		push_warning(
+			"RunSerialization: spatial entity snapshot absent; wires, sink positions, packets, and routes are not restored."
+		)
 	director.run_state = int(data.get("run_state", RunStateScript.State.PRE_RUN))
 	director.phase_index = int(data.get("phase_index", 0))
 	director.phase_elapsed = float(data.get("phase_elapsed", 0.0))

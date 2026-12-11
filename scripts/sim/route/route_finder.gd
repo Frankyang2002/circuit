@@ -4,6 +4,7 @@ class_name RouteFinder
 const GraphNodeKind = preload("../graph/graph_node_kind.gd")
 const RouteScorer = preload("route_scorer.gd")
 const RouteStep = preload("route_step.gd")
+const TransformerRules = preload("../transformer/transformer_rules.gd")
 const TransformerTimingConfig = preload("../transformer/transformer_timing_config.gd")
 const TransformerQueueCostEstimator = preload("../transformer/transformer_queue_cost_estimator.gd")
 
@@ -91,29 +92,42 @@ func find_best_route(
 			continue
 
 		if current_node.get_kind() == GraphNodeKind.Kind.GENERATOR:
-			if generators.can_produce(current.node_id, current.tier):
-				var runtime = generators.get_runtime(current.node_id) if generators != null else null
-				var is_universal: bool = runtime.is_universal if runtime != null else false
+			var runtime = generators.get_runtime(current.node_id) if generators != null else null
+			var is_universal: bool = runtime.is_universal if runtime != null else false
+			var source_tiers: Array[int] = _source_tiers_for_generator_terminal(
+				generators,
+				current,
+				is_universal,
+				cost_by_state,
+				hops_by_state,
+				parent_state_key,
+				parent_edge_by_state,
+				start_key,
+			)
+			for source_tier in source_tiers:
+				if not generators.can_produce(current.node_id, source_tier):
+					continue
 				var queue_delay: float = RouteScorer.queue_start_delay(
 					generator_system,
 					current.node_id,
 					request_deadline,
 					request_id,
-					current.tier,
+					source_tier,
 					modifiers,
 					generators,
 				)
 				var terminal_score: float = RouteScorer.total_score(
 					queue_delay,
-					current.tier,
+					source_tier,
 					current_cost,
 					current.node_id,
 					modifiers,
 					is_universal,
 				)
+				var terminal_state := _SearchState.new(current.node_id, source_tier)
 				_consider_candidate(
 					best,
-					current,
+					terminal_state,
 					current_cost,
 					terminal_score,
 					cost_by_state,
@@ -128,52 +142,11 @@ func find_best_route(
 			var runtime = transformer_registry.get_runtime(current.node_id) if transformer_registry != null else null
 			if runtime == null or not runtime.enabled:
 				continue
-			if runtime.output_tier == current.tier:
-				for edge_id in graph.get_incoming_edge_ids(current.node_id):
-					var edge = graph.get_edge(edge_id)
-					if edge == null:
-						continue
-					var prev_node_id: int = edge.get_from_node_id()
-					var prev_node = graph.get_node(prev_node_id)
-					if prev_node == null or prev_node.get_kind() == GraphNodeKind.Kind.SINK:
-						continue
-					var wire_tier: int = runtime.input_tier
-					var travel: float = RouteScorer.edge_travel_time(
-						edge.get_grid_path(),
-						wire_tier,
-						edge_id,
-						modifiers,
-					)
-					var queue_cost: float = TransformerQueueCostEstimator.estimate_wait(
-						transformer_system,
-						current.node_id,
-						request_deadline,
-						request_id,
-					)
-					var processing_cost: float = TransformerTimingConfig.duration_for_input_tier(
-						runtime.input_tier,
-					)
-					if modifiers != null:
-						processing_cost = modifiers.get_transformer_processing_duration(
-							runtime.input_tier,
-							current.node_id,
-						)
-					var next_cost: float = current_cost + travel + queue_cost + processing_cost
-					var next := _SearchState.new(prev_node_id, wire_tier)
-					_relax_state(
-						queue,
-						cost_by_state,
-						hops_by_state,
-						parent_state_key,
-						parent_edge_by_state,
-						current_key,
-						next,
-						next_cost,
-						edge_id,
-						prev_node_id,
-					)
+			# Conversion is applied when entering from the output side. Here the
+			# search state is the input-side tier; only walk upstream at that tier.
+			if not runtime.accepts_input_side_tier(current.tier):
 				continue
-			if runtime.input_tier != current.tier:
+			if not runtime.is_generic and current.tier != runtime.input_tier:
 				continue
 
 		for edge_id in graph.get_incoming_edge_ids(current.node_id):
@@ -186,34 +159,54 @@ func find_best_route(
 				continue
 			if prev_node.get_kind() == GraphNodeKind.Kind.TRANSFORMER:
 				var runtime = transformer_registry.get_runtime(prev_node_id) if transformer_registry != null else null
-				if runtime == null or not runtime.enabled or runtime.output_tier != current.tier:
+				if runtime == null or not runtime.enabled:
 					continue
-				var travel: float = RouteScorer.edge_travel_time(
-					edge.get_grid_path(),
-					current.tier,
-					edge_id,
-					modifiers,
-				)
-				var next_cost: float = current_cost + travel
-				var next := _SearchState.new(prev_node_id, runtime.input_tier)
-				_relax_state(
-					queue,
-					cost_by_state,
-					hops_by_state,
-					parent_state_key,
-					parent_edge_by_state,
-					current_key,
-					next,
-					next_cost,
-					edge_id,
-					prev_node_id,
-				)
-				continue
+				var upstream_tiers: Array[int] = runtime.get_input_tiers_for_output_tier(current.tier)
+				if not upstream_tiers.is_empty():
+					var travel: float = RouteScorer.edge_travel_time(
+						edge.get_grid_path(),
+						current.tier,
+						edge_id,
+						modifiers,
+						int(edge.get_wire_type()) if edge.has_method("get_wire_type") else 0,
+					)
+					var queue_cost: float = TransformerQueueCostEstimator.estimate_wait(
+						transformer_system,
+						prev_node_id,
+						request_deadline,
+						request_id,
+					)
+					for upstream_tier in upstream_tiers:
+						var processing_cost: float = _transformer_processing_cost(
+							modifiers,
+							upstream_tier,
+							current.tier,
+							prev_node_id,
+						)
+						var next_cost: float = current_cost + travel + queue_cost + processing_cost
+						var next := _SearchState.new(prev_node_id, upstream_tier)
+						_relax_state(
+							queue,
+							cost_by_state,
+							hops_by_state,
+							parent_state_key,
+							parent_edge_by_state,
+							current_key,
+							next,
+							next_cost,
+							edge_id,
+							prev_node_id,
+						)
+					continue
+				if not runtime.accepts_input_side_tier(current.tier):
+					continue
+				# Input-side passthrough so upstream transformers can feed this tier.
 			var travel: float = RouteScorer.edge_travel_time(
 				edge.get_grid_path(),
 				current.tier,
 				edge_id,
 				modifiers,
+				int(edge.get_wire_type()) if edge.has_method("get_wire_type") else 0,
 			)
 			var next_cost: float = current_cost + travel
 			var next := _SearchState.new(prev_node_id, current.tier)
@@ -232,6 +225,9 @@ func find_best_route(
 
 	if best.generator_node_id == NOT_FOUND_ID:
 		return {"ok": false, "reason": "no_generator_path"}
+
+	if _should_log_debug_route():
+		_log_debug_route(best)
 
 	return {
 		"ok": true,
@@ -355,6 +351,72 @@ func _consider_candidate(
 	best.production_tier = terminal_state.tier
 
 
+func _source_tiers_for_generator_terminal(
+	generators,
+	terminal_state: _SearchState,
+	is_universal: bool,
+	_cost_by_state: Dictionary,
+	_hops_by_state: Dictionary,
+	parent_state_key: Dictionary,
+	parent_edge_by_state: Dictionary,
+	start_key: String,
+) -> Array[int]:
+	if not is_universal:
+		return [terminal_state.tier]
+	var runtime = generators.get_runtime(terminal_state.node_id) if generators != null else null
+	if runtime == null:
+		return [terminal_state.tier]
+	var tiers: Array[int] = []
+	for tier in runtime.producible_tiers:
+		if not generators.can_produce(terminal_state.node_id, tier):
+			continue
+		var candidate_state := _SearchState.new(terminal_state.node_id, tier)
+		if _terminal_production_tier_matches_path(
+			candidate_state,
+			tier,
+			start_key,
+			parent_state_key,
+			parent_edge_by_state,
+		):
+			if tier not in tiers:
+				tiers.append(tier)
+	if terminal_state.tier in tiers:
+		return tiers
+	if _terminal_production_tier_matches_path(
+		terminal_state,
+		terminal_state.tier,
+		start_key,
+		parent_state_key,
+		parent_edge_by_state,
+	):
+		return [terminal_state.tier]
+	return tiers
+
+
+func _terminal_production_tier_matches_path(
+	terminal_state: _SearchState,
+	source_tier: int,
+	start_key: String,
+	parent_state_key: Dictionary,
+	parent_edge_by_state: Dictionary,
+) -> bool:
+	var path := _reconstruct_path(
+		terminal_state,
+		start_key,
+		parent_state_key,
+		parent_edge_by_state,
+	)
+	if path.is_empty():
+		return false
+	var steps: Array = path.get("steps", [])
+	if steps.is_empty():
+		return false
+	var first_step = steps[0]
+	if first_step is RouteStep:
+		return first_step.get_energy_tier() == source_tier
+	return false
+
+
 func _is_better_candidate(
 	score: float,
 	edge_count: int,
@@ -391,15 +453,15 @@ func _reconstruct_path(
 	parent_state_key: Dictionary,
 	parent_edge_by_state: Dictionary,
 ) -> Dictionary:
-	var node_ids_rev: Array[int] = [terminal_state.node_id]
-	var edge_ids_rev: Array[int] = []
+	var node_ids_path: Array[int] = [terminal_state.node_id]
+	var edge_ids_path: Array[int] = []
+	var tiers_path: Array[int] = [terminal_state.tier]
 	var walker_key: String = terminal_state.key()
-	var tier_by_node: Dictionary = {terminal_state.node_id: terminal_state.tier}
 	while walker_key != start_key:
 		var edge_id: int = parent_edge_by_state.get(walker_key, NOT_FOUND_ID)
 		if edge_id == NOT_FOUND_ID:
 			return {}
-		edge_ids_rev.append(edge_id)
+		edge_ids_path.append(edge_id)
 		if not parent_state_key.has(walker_key):
 			return {}
 		var parent_key: String = parent_state_key[walker_key]
@@ -408,23 +470,23 @@ func _reconstruct_path(
 			return {}
 		var parent_node_id: int = int(parent_parts[0])
 		var parent_tier: int = int(parent_parts[1])
-		node_ids_rev.append(parent_node_id)
-		tier_by_node[parent_node_id] = parent_tier
+		node_ids_path.append(parent_node_id)
+		tiers_path.append(parent_tier)
 		walker_key = parent_key
 
 	var steps: Array = []
-	for i in range(node_ids_rev.size()):
-		var node_id: int = node_ids_rev[i]
-		var incoming_edge: int = NOT_FOUND_ID if i == 0 else edge_ids_rev[i - 1]
-		var wire_tier: int = int(tier_by_node.get(node_id, terminal_state.tier))
+	for i in range(node_ids_path.size()):
+		var node_id: int = node_ids_path[i]
+		var incoming_edge: int = NOT_FOUND_ID if i == 0 else edge_ids_path[i - 1]
+		var wire_tier: int = int(tiers_path[i])
 		if i > 0:
-			var prev_node_id: int = node_ids_rev[i - 1]
-			var prev_tier: int = int(tier_by_node.get(prev_node_id, wire_tier))
+			var prev_node_id: int = node_ids_path[i - 1]
+			var prev_tier: int = int(tiers_path[i - 1])
 			if prev_tier != wire_tier:
 				steps.append(
 					RouteStep.new(
 						prev_node_id,
-						edge_ids_rev[i - 1],
+						edge_ids_path[i - 1],
 						prev_tier,
 						RouteStep.StepKind.TRANSFORMER,
 						prev_node_id,
@@ -434,7 +496,52 @@ func _reconstruct_path(
 				)
 		steps.append(RouteStep.new(node_id, incoming_edge, wire_tier))
 	return {
-		"node_ids": node_ids_rev,
-		"edge_ids": edge_ids_rev,
+		"node_ids": node_ids_path,
+		"edge_ids": edge_ids_path,
 		"steps": steps,
 	}
+
+
+func _transformer_processing_cost(
+	modifiers,
+	input_tier: int,
+	output_tier: int,
+	transformer_node_id: int,
+) -> float:
+	if modifiers != null and modifiers.has_method("get_transformer_conversion_duration"):
+		return modifiers.get_transformer_conversion_duration(
+			input_tier,
+			output_tier,
+			transformer_node_id,
+		)
+	return TransformerTimingConfig.duration_for_conversion(input_tier, output_tier)
+
+
+func _should_log_debug_route() -> bool:
+	var tree = Engine.get_main_loop()
+	if tree is SceneTree and tree.root != null:
+		var game_state = tree.root.get_node_or_null("GameState")
+		if game_state != null:
+			return bool(game_state.show_debug_ui)
+	return false
+
+
+func _log_debug_route(best: _Candidate) -> void:
+	var parts: PackedStringArray = []
+	for step in best.steps:
+		if step is RouteStep and step.is_transformer():
+			var direction_label := "Step-Up" if step.get_tier_after() > step.get_tier_before() else "Step-Down"
+			parts.append(
+				"%s T%d: %d → %d"
+				% [
+					direction_label,
+					step.get_tier_before(),
+					step.get_tier_before(),
+					step.get_tier_after(),
+				]
+			)
+		elif step is RouteStep:
+			parts.append("Node %d tier %d" % [step.get_node_id(), step.get_energy_tier()])
+	if parts.is_empty():
+		return
+	print("[RouteFinder] %s" % " -> ".join(parts))

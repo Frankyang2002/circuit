@@ -13,6 +13,17 @@ var result: String = ""
 var restart_count: int = 0
 
 
+var campaign_score: int = 0
+var campaign_stars: int = 0
+var run_seed: int = 0
+
+var free_play_score: int = 0
+var free_play_map_id: String = ""
+var free_play_best_score: int = 0
+var free_play_is_new_best: bool = false
+var peak_active_sinks: int = 0
+
+
 func duplicate_summary() -> RunSummary:
 	var copy := RunSummary.new()
 	copy.demands_delivered = demands_delivered
@@ -25,6 +36,14 @@ func duplicate_summary() -> RunSummary:
 	copy.final_phase = final_phase
 	copy.result = result
 	copy.restart_count = restart_count
+	copy.campaign_score = campaign_score
+	copy.campaign_stars = campaign_stars
+	copy.run_seed = run_seed
+	copy.free_play_score = free_play_score
+	copy.free_play_map_id = free_play_map_id
+	copy.free_play_best_score = free_play_best_score
+	copy.free_play_is_new_best = free_play_is_new_best
+	copy.peak_active_sinks = peak_active_sinks
 	return copy
 
 
@@ -40,6 +59,14 @@ func to_dictionary() -> Dictionary:
 		"final_phase": final_phase,
 		"result": result,
 		"restart_count": restart_count,
+		"campaign_score": campaign_score,
+		"campaign_stars": campaign_stars,
+		"run_seed": run_seed,
+		"free_play_score": free_play_score,
+		"free_play_map_id": free_play_map_id,
+		"free_play_best_score": free_play_best_score,
+		"free_play_is_new_best": free_play_is_new_best,
+		"peak_active_sinks": peak_active_sinks,
 	}
 
 
@@ -54,3 +81,11 @@ func load_from_dictionary(data: Dictionary) -> void:
 	final_phase = int(data.get("final_phase", 0))
 	result = String(data.get("result", ""))
 	restart_count = int(data.get("restart_count", 0))
+	campaign_score = int(data.get("campaign_score", 0))
+	campaign_stars = int(data.get("campaign_stars", 0))
+	run_seed = int(data.get("run_seed", 0))
+	free_play_score = int(data.get("free_play_score", 0))
+	free_play_map_id = String(data.get("free_play_map_id", ""))
+	free_play_best_score = int(data.get("free_play_best_score", 0))
+	free_play_is_new_best = bool(data.get("free_play_is_new_best", false))
+	peak_active_sinks = int(data.get("peak_active_sinks", 0))

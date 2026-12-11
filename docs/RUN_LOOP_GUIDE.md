@@ -27,38 +27,15 @@
 
 ---
 
-## Exact MVP Run Configuration
+## Autostart / test MVP
 
-From **`resources/run/mvp_run_config.tres`**:
+`RunDefaults.mvp_config()` builds a small in-code `RunConfig` (seed 1337, two green sinks, four spawn phases). Campaign and Free Play do **not** use this; they resolve from `LevelPresets` / `FreePlayConfig`.
 
-```text
-config_id:                    "mvp"
-failure_limit:                5
-starting_standard_wire:       20
-starting_fast_wire:         0
-run_seed:                     1337
-failed_sink_cleanup_delay:    2.0 seconds
-min_building_distance:        2 cells
-min_starting_infrastructure_distance: 2 cells
-final_progression_cycle_id:   "cycle_02"
-starting_generator_cell:      (0, 0, 0) BASE layer
-```
+Lives and starting wire come from `GameBalance` via `RunConfig._init`. Final cycle id is `cycle_06`.
 
-**Starting sinks:**
+**Starting sinks:** (3,0) and (−3,0), tier 1, 15s powered.
 
-| Config | Cell | Tier | initial_powered_duration |
-|--------|------|------|--------------------------|
-| `starting_sink_a` | (3, 0, 0) | 1 (GREEN) | 15.0 |
-| `starting_sink_b` | (-3, 0, 0) | 1 (GREEN) | 15.0 |
-
-**Spawn phases:**
-
-| Phase | Trigger | min_duration | active_sink_cap | spawn_interval | Tier weights |
-|-------|---------|--------------|-----------------|----------------|--------------|
-| 01 | IMMEDIATE | — | 6 | 10–16s | T1: 1.0 |
-| 02 | PROGRESS ≥ 50 | — | 8 | 8–14s | T1: 0.7, T2: 0.3 |
-| 03 | CYCLE_INDEX ≥ 1 | — | 10 | 7–12s | T1: 0.5, T2: 0.3, T3: 0.2 |
-| 04 | PROGRESS ≥ 175 | — | 12 | 6–11s | T1: 0.35, T2: 0.25, T3: 0.2, T4: 0.2 |
+**Spawn phases:** IMMEDIATE cap 6; PROGRESS ≥ 50 cap 8; CYCLE_INDEX ≥ 1 cap 10; PROGRESS ≥ 175 cap 12.
 
 Phase triggers evaluated in **`RunDirector._phase_trigger_met`** during `advance`.
 

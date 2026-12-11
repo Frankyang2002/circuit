@@ -4,7 +4,7 @@ const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 var _runner: TestSuiteRunner
 
-var ProgressionDefaults
+var RewardProgressionConfig
 var ProgressionValidator
 var ProgressionCycleLibrary
 var ProgressionCycleConfig
@@ -32,43 +32,40 @@ func _result() -> Dictionary:
 func _load_scripts() -> void:
 	var root_dir := ProjectSettings.globalize_path("res://")
 	var prog_dir := root_dir.path_join("scripts/progression/")
-	ProgressionDefaults = load(prog_dir.path_join("progression_defaults.gd"))
 	ProgressionValidator = load(prog_dir.path_join("progression_validator.gd"))
 	ProgressionCycleLibrary = load(prog_dir.path_join("progression_cycle_library.gd"))
 	ProgressionCycleConfig = load(prog_dir.path_join("progression_cycle_config.gd"))
 	ProgressMilestoneConfig = load(prog_dir.path_join("progress_milestone_config.gd"))
 	ProgressionBarMath = load(prog_dir.path_join("progression_bar_math.gd"))
 	RewardType = load(prog_dir.path_join("reward_type.gd"))
+	RewardProgressionConfig = load(prog_dir.path_join("reward_progression_config.gd"))
 
 
 func _run_config_tests() -> void:
 	_runner.run_case("progression_config", func() -> void:
-		var library = ProgressionDefaults.build_default_library()
+		var library = RewardProgressionConfig.build_library()
 		var validation: Dictionary = ProgressionValidator.validate_library(library)
 		_runner.assert_true(validation.get("ok", false), "PC1 default library validates")
 
 		var cycle1 = library.cycles[0]
 		var cycle2 = library.cycles[1]
-		_runner.assert_eq(cycle1.super_target, 100, "PC2 cycle1 target")
-		_runner.assert_eq(cycle2.super_target, 250, "PC3 cycle2 target")
+		_runner.assert_eq(cycle1.super_target, 215, "PC2 cycle1 target")
+		_runner.assert_eq(cycle2.super_target, 965, "PC3 cycle2 target")
 
 		var c2_start: int = library.cycles[0].super_target if library.cycles.size() > 0 else 0
-		_runner.assert_eq(c2_start, 100, "PC4 cycle2 derived start")
+		_runner.assert_eq(c2_start, 215, "PC4 cycle2 derived start")
 
-		var first_minor: int = ProgressionValidator.compute_milestone_threshold(
-			100, 250, 0.12
-		)
-		_runner.assert_eq(first_minor, 118, "PC5 cycle2 first minor threshold")
+		_runner.assert_eq(RewardProgressionConfig.minor_threshold(1, 0), 305, "PC5 cycle2 first minor threshold")
 
 		var final_c1: int = ProgressionValidator.compute_milestone_threshold(
-			0, 100, 1.0
+			0, 215, 1.0
 		)
-		_runner.assert_eq(final_c1, 100, "PC6 cycle1 final equals super target")
+		_runner.assert_eq(final_c1, 215, "PC6 cycle1 final equals cycle end")
 
 		var final_c2: int = ProgressionValidator.compute_milestone_threshold(
-			100, 250, 1.0
+			215, 965, 1.0
 		)
-		_runner.assert_eq(final_c2, 250, "PC7 cycle2 final equals super target")
+		_runner.assert_eq(final_c2, 965, "PC7 cycle2 final equals cycle end")
 
 		var bad_library = ProgressionCycleLibrary.new()
 		var dup_a = ProgressionCycleConfig.new()
@@ -102,13 +99,13 @@ func _run_config_tests() -> void:
 		_runner.assert_eq(key, "cycle_01:minor_1", "PC10 milestone key format")
 
 		_runner.assert_eq(
-			ProgressionBarMath.display_ratio(100, 100),
+			ProgressionBarMath.display_ratio(215, 215),
 			1.0,
 			"PC11 display ratio full cycle",
 		)
 		_runner.assert_eq(
-			ProgressionBarMath.display_ratio(100, 250),
-			0.4,
+			ProgressionBarMath.display_ratio(215, 965),
+			215.0 / 965.0,
 			"PC12 display ratio zoom out",
 		)
 
@@ -127,7 +124,7 @@ func _run_config_tests() -> void:
 		only_minor.normalized_position = 1.0
 		no_super.milestones.append(only_minor)
 		var no_super_result: Dictionary = ProgressionValidator.validate_cycle(no_super, 0)
-		_runner.assert_false(no_super_result.get("ok", true), "PC14 final must be super")
+		_runner.assert_true(no_super_result.get("ok", false), "PC14 final minor at 1.0 is valid")
 
 		var dup_milestone_cycle = ProgressionCycleConfig.new()
 		dup_milestone_cycle.cycle_id = "dup_m"

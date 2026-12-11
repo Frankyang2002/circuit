@@ -33,7 +33,7 @@ Step-by-step traces with classes, methods, signals, and state changes. All paths
 - **`PlacementController.draft_wire_type`** (0 = standard, 1 = fast)
 - Set by **`UpgradeService`** / tools panel when player selects wire mode
 - Cost: **`draft_wire_cost`** → `PathInterpolator.edge_length_cells(grid_path)`
-- Inventory: **`UpgradeService.get_wire_length_available`** (fallback: `GameState.wire_inventory[BASE]` in `InputManager._can_begin_wire_placement`)
+- Inventory: **`UpgradeService.get_wire_length_available()`** → `UpgradeInventory`
 
 ### Release / commit
 
@@ -196,7 +196,7 @@ Failed sink cleanup: `_queue_failed_cleanup` → after `failed_sink_cleanup_dela
 
 ## Flow E: Run Win
 
-1. **Final SUPER queued** — player reaches super milestone on `cycle_02` (final cycle per `mvp_run_config.final_progression_cycle_id`)
+1. **Final SUPER queued** — player reaches the super milestone on `RunConfig.final_progression_cycle_id` (autostart MVP uses `cycle_06`; campaign/Free Play typically have no victory cycle)
 2. **Player selects upgrade** — same reward flow as Flow C
 3. **SUPER resolves** — `super_reward_resolved(cycle_index, milestone_key)`
 4. **Win check** — `RunDirector._on_super_reward_resolved`: if `cycle_index == _final_cycle_index` → `_trigger_win()`
@@ -218,7 +218,7 @@ sequenceDiagram
     participant US as UpgradeService
     participant PROG as ProgressionSystem
 
-    RD->>RD: _execute_reset_and_start
+    RD->>RD: _reset_and_start_run
     RD->>RD: PRE_RUN, spawn_paused, block input
     RD->>RD: _disconnect_run_signals
     RD->>US: cancel_placement_mode

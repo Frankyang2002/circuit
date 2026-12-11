@@ -3,6 +3,7 @@ class_name SinkAccessibilityValidator
 
 const GridGraph = preload("../sim/graph/grid_graph.gd")
 const GraphNodeKind = preload("../sim/graph/graph_node_kind.gd")
+const MapRuntimeAccess = preload("../map/map_runtime_access.gd")
 
 const CARDINAL_OFFSETS: Array[Vector3i] = [
 	Vector3i(1, 0, 0),
@@ -21,6 +22,10 @@ func configure(level_simulation, config: RunConfig, grid_half_width: int = 5, gr
 
 func is_valid_sink_spawn(candidate_cell: Vector3i, extra_blocked: Dictionary = {}) -> bool:
 	return all_sinks_can_reach_central_grid(candidate_cell, extra_blocked)
+
+
+func is_in_bounds(cell: Vector3i) -> bool:
+	return _cell_in_bounds(cell)
 
 
 func all_sinks_can_reach_central_grid(candidate_cell: Vector3i, extra_blocked: Dictionary = {}) -> bool:
@@ -122,12 +127,16 @@ func _is_power_entity_cell(_cell: Vector3i) -> bool:
 
 func _cell_in_bounds(cell: Vector3i) -> bool:
 	var base_layer: int = _base_layer()
+	if cell.z != base_layer:
+		return false
+	var map_runtime = MapRuntimeAccess.get_runtime()
+	if map_runtime != null and map_runtime.active:
+		return map_runtime.is_cell_playable(Vector2i(cell.x, cell.y))
 	if (
 		cell.x < -_grid_half_width
 		or cell.x > _grid_half_width
 		or cell.y < -_grid_half_height
 		or cell.y > _grid_half_height
-		or cell.z != base_layer
 	):
 		return false
 	var grid = _grid_manager()

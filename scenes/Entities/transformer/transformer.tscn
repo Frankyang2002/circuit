@@ -1,10 +1,21 @@
-[gd_scene load_steps=3 format=3 uid="uid://ciiy1gb6n3td4"]
+[gd_scene format=3 uid="uid://ciiy1gb6n3td4"]
 
 [ext_resource type="Script" uid="uid://b8gtspg5ncodc" path="res://scenes/Entities/transformer/transformer.gd" id="1_pkujs"]
-[ext_resource type="Texture2D" uid="uid://be0k0wrfcnc5q" path="res://assets/transformers/up_transformer.png" id="2_tex"]
+[ext_resource type="Texture2D" uid="uid://iymx7ar2caw5" path="res://assets/place/infra/placeuptrans.png" id="2_tex"]
 
-[node name="Transformer" type="Node2D"]
+[node name="Transformer" type="Node2D" unique_id=1266918913]
 script = ExtResource("1_pkujs")
 
-[node name="Sprite2D" type="Sprite2D" parent="."]
+[node name="ProductionIndicatorAnchor" type="Control" parent="." unique_id=1267559318]
+layout_mode = 3
+anchors_preset = 0
+offset_top = -46.0
+offset_bottom = -46.0
+
+[node name="ProductionIndicator" type="Control" parent="ProductionIndicatorAnchor" unique_id=326664972]
+anchors_preset = 0
+offset_right = 16.0
+offset_bottom = 16.0
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=763763989]
 texture = ExtResource("2_tex")

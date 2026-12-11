@@ -1,6 +1,7 @@
 extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
+const SimTestFactory = preload("res://tests/sim/sim_test_factory.gd")
 
 var _runner: TestSuiteRunner
 
@@ -70,54 +71,27 @@ func _load_scripts() -> void:
 
 
 func _harness():
-	var graph = GridGraph.new()
-	var generators = GeneratorRegistry.new()
-	var sinks = SinkSystem.new()
-	var sim = {
-		"graph": graph,
-		"generators": generators,
-		"sinks": sinks,
-		"binding": null,
-		"placement": null,
-	}
-	var generator_system = GeneratorSystem.new()
-	generator_system.configure(sim)
-	sim["generator_system"] = generator_system
-	var dispatcher = DemandDispatcher.new()
-	dispatcher.configure(sim)
-	sim["dispatcher"] = dispatcher
-	sim["transformers"] = TransformerRegistry.new()
-	var transformer_system = TransformerSystem.new()
-	transformer_system.configure(sim)
-	sim["transformer_system"] = transformer_system
-	return sim
+	return SimTestFactory.make_dispatch_sim()
 
 
 func _path(cells: Array) -> Array[Vector3i]:
-	var out: Array[Vector3i] = []
-	for cell in cells:
-		out.append(cell)
-	return out
+	return SimTestFactory.typed_path(cells)
 
 
 func _add_edge(graph, from_id: int, to_id: int, cells: Array) -> int:
-	var result = graph.add_edge(from_id, to_id, _path(cells))
-	return result.edge_id
+	return SimTestFactory.add_edge(graph, from_id, to_id, cells)
 
 
 func _make_request(sim, sink_id: int, tier: int = 1) -> int:
-	sim.sinks.register_sink(sink_id, tier, 0.1)
-	sim.sinks.advance(0.2)
-	return sim.sinks.get_active_request_id(sink_id)
+	return SimTestFactory.make_request(sim, sink_id, tier)
 
 
 func _dispatch(sim) -> void:
-	sim.dispatcher.advance(sim.dispatcher.dispatch_interval)
+	SimTestFactory.dispatch(sim)
 
 
 func _advance_production(sim, seconds: float = -1.0) -> void:
-	var delta = sim.dispatcher.dispatch_interval if seconds < 0.0 else seconds
-	sim.generator_system.advance(delta)
+	SimTestFactory.tick_production(sim, seconds)
 
 
 func _run_dispatch_tests() -> void:

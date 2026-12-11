@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="FreePlayConfig" format=3 uid="uid://btjr6heyugy1q"]
+
+[ext_resource type="Script" uid="uid://cenvri8bjsws8" path="res://scripts/run/free_play_config.gd" id="1"]
+
+[resource]
+script = ExtResource("1")

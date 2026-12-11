@@ -1,15 +1,27 @@
 extends RefCounted
 class_name TestSuiteRunner
 
+const BuildConfigScript = preload("res://scripts/build/build_config.gd")
+
 var failures: int = 0
 var tests_started: int = 0
 var tests_completed: int = 0
 
 
 func run_case(case_name: String, callback: Callable) -> void:
+	BuildConfigScript.clear_override_for_tests()
+	if _verbose_logging():
+		print("TEST_BEGIN: %s" % case_name)
 	tests_started += 1
 	callback.call()
+	BuildConfigScript.clear_override_for_tests()
 	tests_completed += 1
+	if _verbose_logging():
+		print("TEST_END: %s" % case_name)
+
+
+func _verbose_logging() -> bool:
+	return OS.has_environment("TEST_VERBOSE")
 
 
 func assert_true(condition: bool, test_name: String) -> void:
@@ -34,6 +46,30 @@ func assert_eq(actual, expected, test_name: String) -> void:
 	failures += 1
 	tests_completed += 1
 	push_error("FAIL: %s (expected %s, got %s)" % [test_name, str(expected), str(actual)])
+
+
+func assert_ne(actual, expected, test_name: String) -> void:
+	assert_true(actual != expected, test_name)
+
+
+func assert_gt(actual, expected, test_name: String) -> void:
+	tests_started += 1
+	if actual > expected:
+		tests_completed += 1
+		return
+	failures += 1
+	tests_completed += 1
+	push_error("FAIL: %s (expected > %s, got %s)" % [test_name, str(expected), str(actual)])
+
+
+func assert_lt(actual, expected, test_name: String) -> void:
+	tests_started += 1
+	if actual < expected:
+		tests_completed += 1
+		return
+	failures += 1
+	tests_completed += 1
+	push_error("FAIL: %s (expected < %s, got %s)" % [test_name, str(expected), str(actual)])
 
 
 func assert_null(value, test_name: String) -> void:

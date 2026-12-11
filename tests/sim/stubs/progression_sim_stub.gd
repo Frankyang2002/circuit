@@ -7,6 +7,22 @@ var transformer_system = null
 var packet_system = null
 var game_state_node = null
 var upgrade_service = null
+var playfield_expansions: Array[int] = []
+var graph = null
+var generators = null
+var transformers = null
+var placement = null
+var run_director = null
+var progression_system = null
+
+
+func expand_playfield(cells_per_axis: int) -> void:
+	playfield_expansions.append(cells_per_axis)
+
+
+func unlock_next_playfield_region(cells_per_axis: int = 1) -> bool:
+	playfield_expansions.append(cells_per_axis)
+	return true
 
 
 func get_game_state():

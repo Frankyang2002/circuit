@@ -22,5 +22,9 @@ func get_kind() -> GraphNodeKindScript.Kind:
 	return _kind
 
 
+func set_kind(kind: GraphNodeKindScript.Kind) -> void:
+	_kind = kind
+
+
 func get_anchor_cell() -> Vector3i:
 	return _anchor_cell

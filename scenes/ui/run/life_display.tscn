@@ -1,17 +1,19 @@
-[gd_scene load_steps=3 format=3 uid="uid://life_display_run"]
+[gd_scene format=3 uid="uid://cpkek4542dmxm"]
 
-[ext_resource type="Script" path="res://scenes/ui/run/life_display.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/icon/powerup/tokenicon.png" id="2"]
+[ext_resource type="Script" uid="uid://oo18mb4d7hlv" path="res://scenes/ui/run/life_display.gd" id="1"]
+[ext_resource type="Texture2D" uid="uid://n1d7r7xpvxos" path="res://assets/icon/lifeicon/powergrid_life_powered.png" id="2"]
+[ext_resource type="Texture2D" uid="uid://ctkwld5fwluel" path="res://assets/icon/lifeicon/powergrid_life_unpowered.png" id="3"]
 
-[node name="LifeDisplay" type="Control"]
-custom_minimum_size = Vector2(140, 28)
+[node name="LifeDisplay" type="Control" unique_id=354202188]
+custom_minimum_size = Vector2(150, 30)
 layout_mode = 3
 anchors_preset = 0
 script = ExtResource("1")
-full_heart_texture = ExtResource("2")
+powered_life_texture = ExtResource("2")
+unpowered_life_texture = ExtResource("3")
 
-[node name="HBoxContainer" type="HBoxContainer" parent="."]
+[node name="HBoxContainer" type="HBoxContainer" parent="." unique_id=626869650]
 layout_mode = 0
-offset_right = 140.0
-offset_bottom = 28.0
-theme_override_constants/separation = 4
+offset_right = 150.0
+offset_bottom = 30.0
+theme_override_constants/separation = 5

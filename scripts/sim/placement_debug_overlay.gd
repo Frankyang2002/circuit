@@ -30,8 +30,8 @@ func _process(_delta: float) -> void:
 	_label.visible = true
 	var sim = _get_sim()
 	var inventory := 0
-	if GameState != null:
-		inventory = GameState.wire_inventory[GameState.BASE]
+	if sim != null and sim.upgrade_service != null:
+		inventory = sim.upgrade_service.get_wire_length_available()
 
 	var node_count := 0
 	var edge_count := 0

@@ -4,7 +4,7 @@ class_name ProgressionValidator
 const ProgressionCycleLibrary = preload("progression_cycle_library.gd")
 const ProgressionCycleConfig = preload("progression_cycle_config.gd")
 const ProgressMilestoneConfig = preload("progress_milestone_config.gd")
-const RewardType = preload("reward_type.gd")
+const RewardProgressionConfig = preload("reward_progression_config.gd")
 
 
 static func validate_library(library: ProgressionCycleLibrary) -> Dictionary:
@@ -74,8 +74,12 @@ static func validate_cycle(
 		if milestone.normalized_position <= previous_position:
 			return {"ok": false, "reason": "positions_not_increasing", "id": milestone.milestone_id}
 
-		var threshold: int = cycle_start_progress + roundi(
-			float(cycle_length) * milestone.normalized_position
+		var threshold: int = _threshold_for_milestone(
+			cycle,
+			cycle_start_progress,
+			cycle_length,
+			milestone,
+			_cycle_index,
 		)
 		if threshold <= previous_threshold:
 			return {"ok": false, "reason": "thresholds_not_increasing", "id": milestone.milestone_id}
@@ -86,14 +90,27 @@ static func validate_cycle(
 		previous_threshold = threshold
 
 	var final_milestone: ProgressMilestoneConfig = cycle.milestones[cycle.milestones.size() - 1]
-	if final_milestone.reward_type != RewardType.Type.SUPER:
-		return {"ok": false, "reason": "final_not_super"}
 	if not is_equal_approx(final_milestone.normalized_position, 1.0):
 		return {"ok": false, "reason": "final_position_not_one"}
 	if previous_threshold != cycle.super_target:
 		return {"ok": false, "reason": "final_threshold_mismatch", "expected": cycle.super_target}
 
 	return {"ok": true, "reason": ""}
+
+
+static func _threshold_for_milestone(
+	cycle: ProgressionCycleConfig,
+	cycle_start_progress: int,
+	cycle_length: int,
+	milestone: ProgressMilestoneConfig,
+	cycle_index: int,
+) -> int:
+	if milestone != null and String(milestone.milestone_id).begins_with("minor_"):
+		return RewardProgressionConfig.minor_threshold(
+			cycle_index,
+			RewardProgressionConfig.minor_slot_from_id(milestone.milestone_id),
+		)
+	return cycle_start_progress + roundi(float(cycle_length) * milestone.normalized_position)
 
 
 static func compute_milestone_threshold(

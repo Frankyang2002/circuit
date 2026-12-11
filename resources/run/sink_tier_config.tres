@@ -4,4 +4,3 @@
 
 [resource]
 script = ExtResource("1")
-energy_required_for_upgrade = Array[float]([10.0, 20.0])

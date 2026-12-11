@@ -1,87 +1,399 @@
-[gd_scene load_steps=3 format=3 uid="uid://runhudstage11"]
+[gd_scene format=3 uid="uid://ce00h44s0mv0y"]
 
-[ext_resource type="Script" path="res://scenes/ui/run/run_hud.gd" id="1"]
-[ext_resource type="PackedScene" path="res://scenes/ui/run/life_display.tscn" id="2"]
+[ext_resource type="Script" uid="uid://jqy633gfspom" path="res://scenes/ui/run/run_hud.gd" id="1"]
+[ext_resource type="PackedScene" uid="uid://cpkek4542dmxm" path="res://scenes/ui/run/life_display.tscn" id="2"]
+[ext_resource type="Texture2D" uid="uid://bsbil3718s74h" path="res://assets/icon/endingicon/powerfailure.png" id="3"]
 
-[node name="RunHud" type="CanvasLayer"]
+[node name="RunHud" type="CanvasLayer" unique_id=478325959]
 script = ExtResource("1")
 
-[node name="Panel" type="PanelContainer" parent="."]
-offset_left = 8.0
-offset_top = 8.0
-offset_right = 320.0
-offset_bottom = 220.0
+[node name="TopBarRoot" type="Control" parent="." unique_id=1082634467]
+layout_mode = 3
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 68.0
+grow_horizontal = 2
+mouse_filter = 2
 
-[node name="VBox" type="VBoxContainer" parent="Panel"]
+[node name="Margin" type="MarginContainer" parent="TopBarRoot" unique_id=1761808573]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 0
+theme_override_constants/margin_top = 0
+theme_override_constants/margin_right = 0
+theme_override_constants/margin_bottom = 0
+
+[node name="TopBarPanel" type="PanelContainer" parent="TopBarRoot/Margin" unique_id=718731396]
+custom_minimum_size = Vector2(0, 68)
 layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
 
-[node name="PhaseLabel" type="Label" parent="Panel/VBox"]
+[node name="InnerMargin" type="MarginContainer" parent="TopBarRoot/Margin/TopBarPanel" unique_id=658769176]
 layout_mode = 2
-text = "Phase 1 / 4"
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 10
 
-[node name="LifeDisplay" parent="Panel/VBox" instance=ExtResource("2")]
+[node name="Content" type="HBoxContainer" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin" unique_id=1670591572]
 layout_mode = 2
+theme_override_constants/separation = 16
 
-[node name="InventoryLabel" type="Label" parent="Panel/VBox"]
+[node name="LeftGroup" type="HBoxContainer" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content" unique_id=472446551]
+custom_minimum_size = Vector2(240, 0)
 layout_mode = 2
-text = "Wire: 0 | Speed: 0"
+size_flags_horizontal = 0
+theme_override_constants/separation = 14
 
-[node name="SpeedControls" type="HBoxContainer" parent="Panel/VBox"]
+[node name="LifeDisplay" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content/LeftGroup" unique_id=460548013 instance=ExtResource("2")]
 layout_mode = 2
-theme_override_constants/separation = 6
+size_flags_vertical = 4
 
-[node name="PauseSpeedButton" type="Button" parent="Panel/VBox/SpeedControls"]
+[node name="PhaseBlock" type="VBoxContainer" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content/LeftGroup" unique_id=1059676766]
 layout_mode = 2
-text = "Pause"
+size_flags_vertical = 4
+theme_override_constants/separation = 0
 
-[node name="NormalSpeedButton" type="Button" parent="Panel/VBox/SpeedControls"]
+[node name="PhaseCaption" type="Label" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content/LeftGroup/PhaseBlock" unique_id=1794495131]
+visible = false
 layout_mode = 2
-text = "1x"
+theme_override_colors/font_color = Color(0.596078, 0.65098, 0.721569, 1)
+theme_override_font_sizes/font_size = 14
+text = "PHASE"
 
-[node name="FastSpeedButton" type="Button" parent="Panel/VBox/SpeedControls"]
+[node name="PhaseLabel" type="Label" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content/LeftGroup/PhaseBlock" unique_id=532118300]
 layout_mode = 2
-text = "2x"
+theme_override_colors/font_color = Color(0.901961, 0.921569, 0.94902, 1)
+theme_override_font_sizes/font_size = 18
+text = "PHASE 1"
 
-[node name="RestartButton" type="Button" parent="Panel/VBox"]
+[node name="ProgressSlot" type="Control" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content" unique_id=56902248]
 layout_mode = 2
-text = "Restart"
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.6
 
-[node name="WinPanel" type="PanelContainer" parent="."]
+[node name="ControlGroup" type="HBoxContainer" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content" unique_id=1999800154]
+layout_mode = 2
+size_flags_horizontal = 0
+size_flags_vertical = 4
+theme_override_constants/separation = 10
+
+[node name="SpeedSelector" type="HBoxContainer" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content/ControlGroup" unique_id=1973972298]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="HalfSpeedButton" type="Button" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content/ControlGroup/SpeedSelector" unique_id=1870002183]
+visible = false
+custom_minimum_size = Vector2(48, 32)
+layout_mode = 2
+focus_mode = 0
+text = "0.5x"
+
+[node name="NormalSpeedButton" type="Button" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content/ControlGroup/SpeedSelector" unique_id=255176110]
+custom_minimum_size = Vector2(40, 32)
+layout_mode = 2
+focus_mode = 0
+text = "1×"
+
+[node name="FastSpeedButton" type="Button" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content/ControlGroup/SpeedSelector" unique_id=319509201]
+custom_minimum_size = Vector2(40, 32)
+layout_mode = 2
+focus_mode = 0
+text = "2×"
+
+[node name="PauseButton" type="Button" parent="TopBarRoot/Margin/TopBarPanel/InnerMargin/Content/ControlGroup" unique_id=920372393]
+custom_minimum_size = Vector2(40, 32)
+layout_mode = 2
+focus_mode = 0
+text = "||"
+
+[node name="OutputRoot" type="Control" parent="." unique_id=1215698173]
+layout_mode = 3
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 70.0
+offset_bottom = 112.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="OutputBlock" type="VBoxContainer" parent="OutputRoot" unique_id=241746758]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -70.0
+offset_right = 70.0
+offset_bottom = 42.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+
+[node name="OutputCaption" type="Label" parent="OutputRoot/OutputBlock" unique_id=560736631]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.596078, 0.65098, 0.721569, 1)
+theme_override_font_sizes/font_size = 14
+text = "PPS"
+horizontal_alignment = 1
+
+[node name="OutputValue" type="Label" parent="OutputRoot/OutputBlock" unique_id=84134017]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.921569, 0.94902, 1)
+theme_override_font_sizes/font_size = 18
+text = "0.0/s"
+horizontal_alignment = 1
+
+[node name="WinPanel" type="PanelContainer" parent="." unique_id=2016720242]
 visible = false
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -120.0
-offset_top = -40.0
-offset_right = 120.0
-offset_bottom = 40.0
+offset_left = -140.0
+offset_top = -64.0
+offset_right = 140.0
+offset_bottom = 64.0
 
-[node name="VBox" type="VBoxContainer" parent="WinPanel"]
+[node name="VBox" type="VBoxContainer" parent="WinPanel" unique_id=825921082]
 layout_mode = 2
 
-[node name="WinLabel" type="Label" parent="WinPanel/VBox"]
+[node name="WinLabel" type="Label" parent="WinPanel/VBox" unique_id=134662090]
 layout_mode = 2
 text = "You won!"
 horizontal_alignment = 1
 
-[node name="LossPanel" type="PanelContainer" parent="."]
+[node name="ContinueButton" type="Button" parent="WinPanel/VBox" unique_id=76694587]
+layout_mode = 2
+text = "Continue as Free Play"
+
+[node name="LossOverlay" type="Control" parent="." unique_id=773174462]
 visible = false
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -120.0
-offset_top = -40.0
-offset_right = 120.0
-offset_bottom = 40.0
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 
-[node name="VBox" type="VBoxContainer" parent="LossPanel"]
+[node name="LossDim" type="ColorRect" parent="LossOverlay" unique_id=802277720]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.07, 0.09, 0.15, 0.7)
+
+[node name="LossCenter" type="CenterContainer" parent="LossOverlay" unique_id=1274175191]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="LossPanel" type="PanelContainer" parent="LossOverlay/LossCenter" unique_id=896459015]
+custom_minimum_size = Vector2(420, 0)
 layout_mode = 2
 
-[node name="LossLabel" type="Label" parent="LossPanel/VBox"]
+[node name="Margin" type="MarginContainer" parent="LossOverlay/LossCenter/LossPanel" unique_id=564600754]
 layout_mode = 2
-text = "Run lost."
+theme_override_constants/margin_left = 32
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 32
+theme_override_constants/margin_bottom = 24
+
+[node name="VBox" type="VBoxContainer" parent="LossOverlay/LossCenter/LossPanel/Margin" unique_id=1326888951]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TitleRow" type="HBoxContainer" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox" unique_id=508025944]
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="FailureIcon" type="TextureRect" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/TitleRow" unique_id=521446545]
+custom_minimum_size = Vector2(58, 58)
+layout_mode = 2
+texture = ExtResource("3")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="LossTitleLabel" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/TitleRow" unique_id=898140877]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.85, 0.4, 0.4, 1)
+theme_override_font_sizes/font_size = 34
+text = "POWER FAILURE"
 horizontal_alignment = 1
+
+[node name="Divider" type="ColorRect" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox" unique_id=2104393638]
+custom_minimum_size = Vector2(0, 1)
+layout_mode = 2
+color = Color(0.77, 0.29, 0.29, 0.35)
+
+[node name="LossContextLabel" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox" unique_id=1954001764]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.921569, 0.94902, 1)
+theme_override_font_sizes/font_size = 18
+text = "First Connections"
+horizontal_alignment = 1
+
+[node name="RatingTopSpacer" type="Control" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox" unique_id=156245473]
+custom_minimum_size = Vector2(0, 8)
+layout_mode = 2
+
+[node name="RatingSection" type="VBoxContainer" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox" unique_id=1279429822]
+layout_mode = 2
+theme_override_constants/separation = 6
+alignment = 1
+
+[node name="GridRatingLabel" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/RatingSection" unique_id=1728303020]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.596078, 0.65098, 0.721569, 1)
+theme_override_font_sizes/font_size = 14
+text = "GRID RATING"
+horizontal_alignment = 1
+
+[node name="CapacitorRow" type="HBoxContainer" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/RatingSection" unique_id=1506357919]
+layout_mode = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="CapacitorSlot0" type="TextureRect" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/RatingSection/CapacitorRow" unique_id=863805277]
+custom_minimum_size = Vector2(100, 100)
+layout_mode = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="CapacitorSlot1" type="TextureRect" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/RatingSection/CapacitorRow" unique_id=13131948]
+custom_minimum_size = Vector2(100, 100)
+layout_mode = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="CapacitorSlot2" type="TextureRect" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/RatingSection/CapacitorRow" unique_id=1988220717]
+custom_minimum_size = Vector2(100, 100)
+layout_mode = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="RatingProgressLabel" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/RatingSection" unique_id=1838733336]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.596078, 0.65098, 0.721569, 1)
+theme_override_font_sizes/font_size = 14
+text = "Next rating at 35"
+horizontal_alignment = 1
+
+[node name="StatsTopSpacer" type="Control" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox" unique_id=1931103007]
+custom_minimum_size = Vector2(0, 6)
+layout_mode = 2
+
+[node name="StatsRow" type="HBoxContainer" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox" unique_id=61497801]
+layout_mode = 2
+theme_override_constants/separation = 32
+alignment = 1
+
+[node name="ScoreColumn" type="VBoxContainer" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/StatsRow" unique_id=61808236]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="ScoreCaption" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/StatsRow/ScoreColumn" unique_id=1783312569]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.596078, 0.65098, 0.721569, 1)
+theme_override_font_sizes/font_size = 14
+text = "SCORE"
+horizontal_alignment = 1
+
+[node name="ScoreValue" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/StatsRow/ScoreColumn" unique_id=1539568651]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.921569, 0.94902, 1)
+theme_override_font_sizes/font_size = 28
+text = "0"
+horizontal_alignment = 1
+
+[node name="BestColumn" type="VBoxContainer" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/StatsRow" unique_id=1578915234]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="BestCaption" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/StatsRow/BestColumn" unique_id=7252496]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.596078, 0.65098, 0.721569, 1)
+theme_override_font_sizes/font_size = 14
+text = "BEST"
+horizontal_alignment = 1
+
+[node name="BestValue" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/StatsRow/BestColumn" unique_id=18376442]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.921569, 0.94902, 1)
+theme_override_font_sizes/font_size = 26
+text = "—"
+horizontal_alignment = 1
+
+[node name="NewBestLabel" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/StatsRow/BestColumn" unique_id=311387444]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.88, 0.78, 0.28, 1)
+theme_override_font_sizes/font_size = 14
+text = "NEW BEST"
+horizontal_alignment = 1
+
+[node name="TimeColumn" type="VBoxContainer" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/StatsRow" unique_id=1695443058]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="TimeCaption" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/StatsRow/TimeColumn" unique_id=677680481]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.596078, 0.65098, 0.721569, 1)
+theme_override_font_sizes/font_size = 14
+text = "TIME"
+horizontal_alignment = 1
+
+[node name="TimeValue" type="Label" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/StatsRow/TimeColumn" unique_id=1909205905]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.921569, 0.94902, 1)
+theme_override_font_sizes/font_size = 26
+text = "00:00"
+horizontal_alignment = 1
+
+[node name="ButtonStack" type="VBoxContainer" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox" unique_id=886410246]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="RetryButton" type="Button" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/ButtonStack" unique_id=639562111]
+layout_mode = 2
+text = "Restart Level"
+
+[node name="NextLevelButton" type="Button" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/ButtonStack" unique_id=270227815]
+visible = false
+layout_mode = 2
+text = "Next Level"
+
+[node name="FreePlayMapButton" type="Button" parent="LossOverlay/LossCenter/LossPanel/Margin/VBox/ButtonStack" unique_id=1527705670]
+layout_mode = 2
+text = "Level Select"
+
+[node name="ObjectiveLabel" type="Label" parent="." unique_id=913805468]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -420.0
+offset_top = -72.0
+offset_right = 420.0
+offset_bottom = -24.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_colors/font_color = Color(0.85, 0.9, 1, 1)
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+autowrap_mode = 3

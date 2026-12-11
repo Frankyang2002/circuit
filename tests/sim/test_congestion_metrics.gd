@@ -1,8 +1,7 @@
 extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
-const FIXED_STEP: float = 1.0 / 60.0
-const MIN_SPACING: float = 0.5
+const SimTestFactory = preload("res://tests/sim/sim_test_factory.gd")
 
 var _runner: TestSuiteRunner
 
@@ -131,26 +130,7 @@ func _run_metric_integration_tests() -> void:
 
 
 func _harness():
-	var graph = GridGraph.new()
-	var generators = GeneratorRegistry.new()
-	var sinks = SinkSystem.new()
-	var sim = {
-		"graph": graph,
-		"generators": generators,
-		"sinks": sinks,
-		"binding": null,
-		"placement": null,
-	}
-	var generator_system = GeneratorSystem.new()
-	generator_system.configure(sim)
-	sim["generator_system"] = generator_system
-	var dispatcher = DemandDispatcherScript.new()
-	dispatcher.configure(sim)
-	sim["dispatcher"] = dispatcher
-	var packet_system = PacketSystemScript.new()
-	packet_system.configure(sim)
-	sim["packet_system"] = packet_system
-	return sim
+	return SimTestFactory.make_packet_sim()
 
 
 func _merge_fixture(_sim):
@@ -199,14 +179,11 @@ func _connect(sim, gen_cell: Vector3i, sink_cell: Vector3i) -> Dictionary:
 
 
 func _path(cells: Array) -> Array[Vector3i]:
-	var out: Array[Vector3i] = []
-	for cell in cells:
-		out.append(cell)
-	return out
+	return SimTestFactory.typed_path(cells)
 
 
 func _tick(sim) -> void:
-	sim.packet_system.advance(FIXED_STEP)
+	SimTestFactory.tick_packet_step(sim)
 
 
 func _reserve(sim, sink_id: int, tier: int = 1) -> int:
@@ -216,9 +193,7 @@ func _reserve(sim, sink_id: int, tier: int = 1) -> int:
 
 
 func _make_request(sim, sink_id: int, tier: int = 1) -> int:
-	sim.sinks.register_sink(sink_id, tier, 0.1)
-	sim.sinks.advance(0.2)
-	return sim.sinks.get_active_request_id(sink_id)
+	return SimTestFactory.make_request(sim, sink_id, tier)
 
 
 func _produce_ready(sim, request_id: int) -> void:
@@ -229,9 +204,7 @@ func _produce_ready(sim, request_id: int) -> void:
 
 
 func _tick_no_packets(sim, seconds: float) -> void:
-	sim.sinks.advance(seconds)
-	sim.dispatcher.advance(seconds)
-	sim.generator_system.advance(seconds)
+	SimTestFactory.tick(sim, seconds)
 
 
 func _release(sim, request_id: int) -> void:

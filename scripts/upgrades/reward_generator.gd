@@ -1,5 +1,5 @@
 extends RefCounted
-## Builds deterministic reward candidate sets from registry, demand context, and weights.
+## RewardGenerator(reward_type, RewardContext) → up to three weighted candidate ids.
 ## Candidate persistence is owned by UpgradeService.candidate_sets_by_milestone_key.
 class_name RewardGenerator
 
@@ -40,6 +40,8 @@ func generate_candidates(
 
 	if chosen.size() < 3:
 		_relax_fill(chosen, registry, context, reward_type, rng)
+	if chosen.size() < 3:
+		_ensure_repeatable_stat_choices(chosen, registry, context, reward_type, rng)
 	set.candidate_upgrade_ids = chosen
 	return set
 
@@ -56,14 +58,14 @@ func _fill_minor_slots(
 	rng: RandomNumberGenerator,
 ) -> void:
 	var slot1 := _pick_from_tags(
-		registry, context, ["connectivity"], chosen, rng, RewardType.Type.MINOR
+		registry, context, ["connectivity"], chosen, rng, RewardType.Type.MINOR, weight_config
 	)
 	if slot1 != "":
 		chosen.append(slot1)
-	var slot2 := _pick_tier_specific(registry, context, weight_config, chosen, rng, false)
+	var slot2 := _pick_complete_minor(registry, context, weight_config, chosen, rng)
 	if slot2 != "":
 		chosen.append(slot2)
-	var slot3 := _pick_flexible_minor(registry, context, weight_config, chosen, rng)
+	var slot3 := _pick_complete_minor(registry, context, weight_config, chosen, rng)
 	if slot3 != "":
 		chosen.append(slot3)
 
@@ -78,15 +80,12 @@ func _fill_major_slots(
 	var slot1 := _pick_major_placement(registry, context, weight_config, chosen, rng)
 	if slot1 != "":
 		chosen.append(slot1)
-	if not chosen.has("major_transformer_pair") and not context.maxed_upgrade_ids.has("major_transformer_pair"):
-		if registry.get_definition("major_transformer_pair") != null:
-			chosen.append("major_transformer_pair")
+	var slot2 := _pick_major_placement(registry, context, weight_config, chosen, rng)
+	if slot2 != "" and not chosen.has(slot2):
+		chosen.append(slot2)
 	var slot3 := _pick_major_placement(registry, context, weight_config, chosen, rng)
 	if slot3 != "" and not chosen.has(slot3):
 		chosen.append(slot3)
-	elif not chosen.has("major_transformer_pair"):
-		if registry.get_definition("major_transformer_pair") != null:
-			chosen.append("major_transformer_pair")
 
 
 func _pick_major_placement(
@@ -96,11 +95,21 @@ func _pick_major_placement(
 	excluded: Array,
 	rng: RandomNumberGenerator,
 ) -> String:
-	if rng.randf() < 0.4:
-		var zone_pick := _pick_zone(registry, context, weight_config, excluded, rng)
-		if zone_pick != "":
-			return zone_pick
+	if rng.randf() < 0.22:
+		var infrastructure_pick := _pick_infrastructure(registry, context, excluded)
+		if infrastructure_pick != "":
+			return infrastructure_pick
 	return _pick_generator(registry, context, weight_config, excluded, rng)
+
+
+func _pick_infrastructure(registry, context, excluded: Array) -> String:
+	var upgrade_id := "major_infrastructure"
+	if excluded.has(upgrade_id) or context.maxed_upgrade_ids.has(upgrade_id):
+		return ""
+	var def = registry.get_definition(upgrade_id)
+	if def == null or not _upgrade_allowed(def, context):
+		return ""
+	return upgrade_id
 
 
 func _pick_zone(
@@ -112,7 +121,7 @@ func _pick_zone(
 ) -> String:
 	var pool: Array[String] = []
 	for tier in context.relevant_tiers:
-		var id: String = "major_zone_t%d" % tier
+		var id: String = "minor_zone_t%d" % tier
 		if excluded.has(id) or context.maxed_upgrade_ids.has(id):
 			continue
 		var def = registry.get_definition(id)
@@ -126,13 +135,17 @@ func _pick_zone(
 
 func _fill_super_slots(chosen: Array, registry, context, rng: RandomNumberGenerator) -> void:
 	for upgrade_id in [
-		"super_global_production_speed",
-		"super_global_packet_speed",
 		"super_universal_generator",
+		"minor_global_production",
+		"minor_global_duration",
+		"minor_global_transport",
 	]:
+		if chosen.size() >= 3:
+			break
 		if context.maxed_upgrade_ids.has(upgrade_id):
 			continue
-		if registry.get_definition(upgrade_id) != null and not chosen.has(upgrade_id):
+		var def = registry.get_definition(upgrade_id)
+		if def != null and _upgrade_allowed(def, context) and not chosen.has(upgrade_id):
 			chosen.append(upgrade_id)
 
 
@@ -143,6 +156,7 @@ func _pick_from_tags(
 	excluded: Array,
 	rng: RandomNumberGenerator,
 	reward_type: int,
+	weight_config = null,
 ) -> String:
 	var pool: Array[String] = []
 	for upgrade_id in registry.get_ids_for_reward_type(reward_type):
@@ -159,65 +173,141 @@ func _pick_from_tags(
 				break
 	if pool.is_empty():
 		return ""
-	return pool[rng.randi_range(0, pool.size() - 1)]
+	if weight_config == null:
+		return pool[rng.randi_range(0, pool.size() - 1)]
+	return _weighted_pick(
+		pool,
+		context,
+		weight_config.minor_tier_baseline,
+		weight_config.minor_tier_exponent,
+		rng,
+	)
 
 
-func _pick_tier_specific(
+func _pick_power_or_sink_stat(
 	registry,
 	context,
 	weight_config: RewardWeightConfig,
 	excluded: Array,
 	rng: RandomNumberGenerator,
-	major: bool,
 ) -> String:
-	var pool: Array[String] = []
-	for tier in context.relevant_tiers:
-		var prefix: String = "major_generator_t" if major else "minor_tier_"
-		for suffix in ["duration_t%d" % tier, "packet_speed_t%d" % tier] if not major else ["%d" % tier]:
-			var id: String = prefix + suffix if not major else "major_generator_t%d" % tier
-			if major:
-				id = "major_generator_t%d" % tier
-			else:
-				id = "minor_tier_duration_t%d" % tier if "duration" in suffix else "minor_tier_packet_speed_t%d" % tier
-			if excluded.has(id) or context.maxed_upgrade_ids.has(id):
-				continue
-			var def = registry.get_definition(id)
-			if def == null or not _upgrade_allowed(def, context):
-				continue
-			pool.append(id)
+	var pool: Array[String] = _collect_stat_upgrade_ids(registry, context, excluded)
 	if pool.is_empty():
 		return ""
-	if major:
-		return _weighted_pick(pool, context, weight_config.major_generator_baseline, weight_config.major_generator_exponent, rng)
-	return _weighted_pick(pool, context, weight_config.minor_tier_baseline, weight_config.minor_tier_exponent, rng)
+	return _weighted_pick(
+		pool,
+		context,
+		weight_config.minor_tier_baseline,
+		weight_config.minor_tier_exponent,
+		rng,
+	)
 
 
-func _pick_generator(registry, context, weight_config, excluded: Array, rng: RandomNumberGenerator) -> String:
-	return _pick_tier_specific(registry, context, weight_config, excluded, rng, true)
-
-
-func _pick_flexible_minor(registry, context, weight_config, excluded: Array, rng: RandomNumberGenerator) -> String:
-	var candidates: Array[String] = []
-	if not excluded.has("minor_production_speed_token"):
-		candidates.append("minor_production_speed_token")
-	if not excluded.has("minor_demolish_token"):
-		var demolish_def = registry.get_definition("minor_demolish_token")
-		if demolish_def != null and _upgrade_allowed(demolish_def, context):
-			candidates.append("minor_demolish_token")
+func _collect_stat_upgrade_ids(registry, context, excluded: Array) -> Array[String]:
+	var pool: Array[String] = []
 	for upgrade_id in registry.get_ids_for_reward_type(RewardType.Type.MINOR):
-		if excluded.has(upgrade_id) or context.maxed_upgrade_ids.has(upgrade_id):
+		if excluded.has(upgrade_id):
 			continue
 		var def = registry.get_definition(upgrade_id)
 		if def == null or not _upgrade_allowed(def, context):
 			continue
-		if def.effect_type == UpgradeType.EffectType.WIRE_BUNDLE_STANDARD:
-			if not excluded.has(upgrade_id):
-				candidates.append(upgrade_id)
-		elif "tier_specific" in def.tags:
-			candidates.append(upgrade_id)
-	if candidates.is_empty():
+		if (
+			context.maxed_upgrade_ids.has(upgrade_id)
+			and not UpgradeType.is_repeatable_stat_effect(def.effect_type)
+		):
+			continue
+		if def.effect_type in [
+			UpgradeType.EffectType.TIER_POWERED_DURATION,
+			UpgradeType.EffectType.TIER_PACKET_SPEED,
+			UpgradeType.EffectType.TIER_PRODUCTION_SPEED,
+		]:
+			pool.append(upgrade_id)
+	return pool
+
+
+func _pick_generator(registry, context, weight_config, excluded: Array, rng: RandomNumberGenerator) -> String:
+	var pool: Array[String] = []
+	for tier in context.relevant_tiers:
+		var id: String = "major_generator_t%d" % tier
+		if excluded.has(id) or context.maxed_upgrade_ids.has(id):
+			continue
+		var def = registry.get_definition(id)
+		if def == null or not _upgrade_allowed(def, context):
+			continue
+		pool.append(id)
+	if pool.is_empty():
 		return ""
-	return candidates[rng.randi_range(0, candidates.size() - 1)]
+	return _weighted_major_pick(pool, context, weight_config, rng)
+
+
+func _weighted_major_pick(
+	pool: Array[String],
+	context,
+	weight_config: RewardWeightConfig,
+	rng: RandomNumberGenerator,
+) -> String:
+	var weights: Array[float] = []
+	var total: float = 0.0
+	for upgrade_id in pool:
+		var tier: int = _tier_from_id(upgrade_id)
+		var demand: float = float(context.weighted_demand_by_tier.get(tier, 0.0))
+		var w: float = weight_config.major_generator_baseline + pow(demand, weight_config.major_generator_exponent)
+		weights.append(w)
+		total += w
+	if total <= 0.0:
+		return pool[rng.randi_range(0, pool.size() - 1)]
+	var roll: float = rng.randf() * total
+	var accum: float = 0.0
+	for i in range(pool.size()):
+		accum += weights[i]
+		if roll <= accum:
+			return pool[i]
+	return pool[pool.size() - 1]
+
+
+func _pick_complete_minor(
+	registry,
+	context,
+	weight_config: RewardWeightConfig,
+	excluded: Array,
+	rng: RandomNumberGenerator,
+) -> String:
+	var pool: Array[String] = _collect_valid_minor_ids(registry, context, excluded)
+	if pool.is_empty():
+		return ""
+	return _weighted_pick(
+		pool,
+		context,
+		weight_config.minor_tier_baseline,
+		weight_config.minor_tier_exponent,
+		rng,
+	)
+
+
+func _collect_valid_minor_ids(registry, context, excluded: Array) -> Array[String]:
+	var pool: Array[String] = []
+	for upgrade_id in registry.get_ids_for_reward_type(RewardType.Type.MINOR):
+		if excluded.has(upgrade_id):
+			continue
+		var def = registry.get_definition(upgrade_id)
+		if def == null:
+			continue
+		if def.effect_type in [
+			UpgradeType.EffectType.GLOBAL_PRODUCTION_SPEED,
+			UpgradeType.EffectType.GLOBAL_DURATION,
+			UpgradeType.EffectType.GLOBAL_PACKET_SPEED,
+		]:
+			continue
+		if not _upgrade_allowed(def, context):
+			continue
+		if (
+			context.maxed_upgrade_ids.has(upgrade_id)
+			and not def.repeatable
+			and not UpgradeType.is_repeatable_stat_effect(def.effect_type)
+		):
+			continue
+		pool.append(upgrade_id)
+	return pool
 
 
 func _weighted_pick(
@@ -233,13 +323,14 @@ func _weighted_pick(
 		var tier: int = _tier_from_id(upgrade_id)
 		var demand: float = float(context.weighted_demand_by_tier.get(tier, 0.0))
 		var w: float = baseline + pow(demand, exponent)
+		w *= context.selection_weight_multiplier_for_id(upgrade_id)
 		weights.append(w)
 		total += w
 	if total <= 0.0:
 		return pool[rng.randi_range(0, pool.size() - 1)]
 	var roll: float = rng.randf() * total
 	var accum: float = 0.0
-	# Tier weights use current sink-demand distribution from RewardContextBuilder.
+	# Tier weights use current sink-demand distribution from RewardContext.
 	for i in range(pool.size()):
 		accum += weights[i]
 		if roll <= accum:
@@ -257,17 +348,30 @@ func _tier_from_id(upgrade_id: String) -> int:
 func _upgrade_allowed(def, context) -> bool:
 	if def == null or context == null:
 		return false
+	if not context.allowed_upgrade_ids.is_empty():
+		if StringName(def.upgrade_id) not in context.allowed_upgrade_ids:
+			return false
 	if def.tier <= 0:
 		return true
+	if def.effect_type == UpgradeType.EffectType.TIER_PRODUCTION_SPEED:
+		return def.tier in context.spawnable_tiers and def.tier in context.owned_producible_tiers
+	if def.effect_type == UpgradeType.EffectType.TIER_POWERED_DURATION:
+		return def.tier in context.spawnable_tiers
+	if def.effect_type == UpgradeType.EffectType.TIER_PACKET_SPEED:
+		if not context.infrastructure_available:
+			return false
+		return def.tier in context.spawnable_tiers
 	var tier_gated: Array = [
-		UpgradeType.EffectType.TIER_POWERED_DURATION,
-		UpgradeType.EffectType.TIER_PACKET_SPEED,
 		UpgradeType.EffectType.GENERATOR_TOKEN,
 		UpgradeType.EffectType.ZONE_TOKEN,
 	]
 	if def.effect_type in tier_gated:
 		return def.tier in context.spawnable_tiers
 	return true
+
+
+func _uses_strict_reward_pool(context) -> bool:
+	return context != null and context.strict_reward_pool
 
 
 func _relax_fill(
@@ -284,6 +388,20 @@ func _relax_fill(
 		var def = registry.get_definition(upgrade_id)
 		if def == null:
 			continue
+		if (
+			reward_type == RewardType.Type.MINOR
+			and def.effect_type in [
+				UpgradeType.EffectType.GLOBAL_PRODUCTION_SPEED,
+				UpgradeType.EffectType.GLOBAL_DURATION,
+				UpgradeType.EffectType.GLOBAL_PACKET_SPEED,
+			]
+		):
+			continue
+		if (
+			reward_type == RewardType.Type.MAJOR
+			and def.effect_type == UpgradeType.EffectType.PRODUCTION_SPEED_TOKEN
+		):
+			continue
 		if not _upgrade_allowed(def, context):
 			continue
 		if def.repeatable or not context.maxed_upgrade_ids.has(upgrade_id):
@@ -293,6 +411,31 @@ func _relax_fill(
 		if not chosen.has(pick):
 			chosen.append(pick)
 		pool.erase(pick)
-	if chosen.is_empty() and reward_type == RewardType.Type.MINOR:
+	if (
+		not _uses_strict_reward_pool(context)
+		and chosen.is_empty()
+		and reward_type == RewardType.Type.MINOR
+	):
 		if not chosen.has("minor_standard_wire_bundle"):
 			chosen.append("minor_standard_wire_bundle")
+
+
+func _ensure_repeatable_stat_choices(
+	chosen: Array,
+	registry,
+	context,
+	reward_type: int,
+	rng: RandomNumberGenerator,
+) -> void:
+	if reward_type != RewardType.Type.MINOR or chosen.size() >= 3:
+		return
+	var unused: Array[String] = _collect_stat_upgrade_ids(registry, context, chosen)
+	while chosen.size() < 3 and not unused.is_empty():
+		var pick: String = unused[rng.randi_range(0, unused.size() - 1)]
+		chosen.append(pick)
+		unused.erase(pick)
+	if chosen.size() >= 3:
+		return
+	var any_stats: Array[String] = _collect_stat_upgrade_ids(registry, context, [])
+	while chosen.size() < 3 and not any_stats.is_empty():
+		chosen.append(any_stats[rng.randi_range(0, any_stats.size() - 1)])

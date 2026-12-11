@@ -96,6 +96,19 @@ func unbind_edge(edge_id: int) -> void:
 	_edge_direct_connector_refs.erase(edge_id)
 
 
+func get_bound_edge_ids() -> Array[int]:
+	var ids: Dictionary = {}
+	for edge_id in _edge_wire_refs.keys():
+		ids[int(edge_id)] = true
+	for edge_id in _edge_direct_connector_refs.keys():
+		ids[int(edge_id)] = true
+	var result: Array[int] = []
+	for edge_id in ids.keys():
+		result.append(int(edge_id))
+	result.sort()
+	return result
+
+
 func bind_junction(node_id: int, entity: Node) -> void:
 	bind_node(node_id, entity)
 	_junction_entities[node_id] = weakref(entity)

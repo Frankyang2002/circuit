@@ -30,18 +30,15 @@ Authoritative owners, readers, writers, reset methods, and serialization status.
 | Upgrade levels (tier/global) | `UpgradeState` via `UpgradeService` | `UpgradeModifiers` | `UpgradeApplicationService.apply` | `reset_for_run` | Yes | Auth |
 | Wire/generator/token inventories | `UpgradeInventory` | Placement, HUD | Grants, placement consumption | `reset_for_run` + `set_starting_inventory` | Yes | Auth |
 | Local speed assignments | `UpgradeState.local_speed_token_count_by_node` | Generator/transformer duration | `try_apply_speed_token` | `reset_for_run`; node removed on unregister | Yes | Auth |
-| Run phase index | `RunDirector.phase_index` | Spawn system | `_try_advance_phase` | `_execute_reset_and_start` | Yes | Auth |
+| Run phase index | `RunDirector.phase_index` | Spawn system | `_try_advance_phase` | `_reset_and_start_run` | Yes | Auth |
 | Run state | `RunDirector.run_state` | Input gating, HUD, sim tick guard | `_set_run_state` | Reset/start/win/loss/pause | Yes | Auth |
 | Failure count | `RunDirector.failure_count` | HUD, loss check | `_on_sink_failed` | Reset | Yes | Auth |
-| Counted failure keys | `RunDirector.counted_failure_keys` | Dedup only | `_on_sink_failed` | Reset | Yes | Auth |
+| Counted failure keys | `RunDirector.counted_failure_keys` | Save round-trip only | Not used at runtime | Reset/load | Yes | Save-compat |
 | Spawn RNG | `RunDirector.rng` | `SinkSpawnSystem`, spawn timer | `rng.seed = config.run_seed` | Reset + reseed | Yes (`rng_state`) | Auth |
 | Player pause snapshot | `RunDirector._player_pause_snapshot` | Resume | `player_pause` | Cleared on reset/resume | Yes | Auth |
 | Reward pause snapshot | `ProgressionSystem._pause_snapshot` | Restore (legacy path) | `_capture_pause_and_open_rewards` | Cleared when RunDirector handles restore | Yes (in progression save) | Auth |
 | HUD display values | UI labels | User | Signal handlers only | N/A | No | Der |
-| `GameState.sources/sinks/...` | `GameState` lists | Legacy distance map, some UI | `GridManager.add_entity` | `clear_infrastructure` clears | No | **Mirror** of grid |
-| `GameState.wire_inventory` | `GameState` | Legacy `InputManager` fallback | Legacy GameManager | Not reset by RunDirector | No | **Leg** — `UpgradeInventory` is auth |
 | `GameState.game_state` enum | `GameState` | InputManager, placement | Progression reward pause, RunDirector | Set NORMAL on run start | No | Auth for input mode |
-| `GameState.distance_map` | `GameState` | Legacy `power.gd` + disabled `GameManager.distance_calculation` | `distance_calculation` | Not cleared on run reset | No | **Legacy** — unused by sim path (`RouteFinder` uses `GridGraph`) |
 
 ---
 
@@ -50,20 +47,15 @@ Authoritative owners, readers, writers, reset methods, and serialization status.
 ```mermaid
 flowchart LR
     GM[GridManager.grid spatial]
-    GS[GameState entity lists]
     GG[GridGraph logical]
     BIND[GridGraphBinding]
 
-    GM -->|add_entity syncs| GS
     GM -->|register_infrastructure| BIND
     BIND --> GG
 ```
 
 | Mirror | Authoritative | Why it exists | Risk |
 |--------|---------------|---------------|------|
-| `GameState.sources/sinks/transformers/powers` | `GridManager.grid` + binding | Pre-Stage-3 signal hub | Stale if entity removed without `clear_infrastructure` |
-| `GameState.wire_inventory` | `UpgradeInventory` | Legacy layer system | `InputManager._can_begin_wire_placement` still checks fallback |
-| `Entity.input_entities/output_entities` | `GridGraph` adjacency | Legacy BFS (`loop_check`, `distance_calculation`) | Sim path uses graph, not entity lists |
 | HUD snapshot dict | `ProgressionSystem.get_snapshot()` | UI decoupling | Display-only; safe |
 
 ---

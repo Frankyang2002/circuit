@@ -3,6 +3,7 @@ class_name GridGraphEdge
 
 enum WireType {
 	STANDARD,
+	POWER_LINE,
 }
 
 var _id: int = -1
@@ -10,6 +11,7 @@ var _from_node_id: int = -1
 var _to_node_id: int = -1
 var _grid_path: Array[Vector3i] = []
 var _wire_type: WireType = WireType.STANDARD
+var _connection_id: int = -1
 
 
 func _init(
@@ -48,6 +50,14 @@ func get_wire_type() -> WireType:
 
 func set_wire_type(wire_type: WireType) -> void:
 	_wire_type = wire_type
+
+
+func get_connection_id() -> int:
+	return _connection_id if _connection_id > 0 else _id
+
+
+func set_connection_id(connection_id: int) -> void:
+	_connection_id = connection_id
 
 
 func rebind(from_node_id: int, to_node_id: int, grid_path: Array[Vector3i]) -> void:

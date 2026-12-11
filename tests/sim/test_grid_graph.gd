@@ -114,16 +114,29 @@ func _run_node_lifecycle_tests() -> void:
 
 
 func _run_port_tests() -> void:
+	## Graph `add_edge` is "permissive" for port direction, cycles, duplicates, and parallel
+	## routes — it does not enforce generator/sink port invariants at commit time.
+	## Both graph `_validate_path` and placement obstruction checks still reject paths that
+	## pass through unrelated infrastructure (`PATH_THROUGH_INFRASTRUCTURE`).
 	var graph = _graph()
 	var generator = graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
 	var sink = graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(4, 0, 0))
 	var transformer = graph.add_node(GraphNodeKind.Kind.TRANSFORMER, Vector3i(0, 3, 0))
 	var junction = graph.add_node(GraphNodeKind.Kind.JUNCTION, Vector3i(3, 0, 0))
 
+	## Route around the junction at (3, 0); permissive here means incoming-to-generator ports.
 	var into_generator = graph.add_edge(
 		sink.node_id,
 		generator.node_id,
-		_path([Vector3i(4, 0, 0), Vector3i(3, 0, 0), Vector3i(2, 0, 0), Vector3i(1, 0, 0), Vector3i(0, 0, 0)]),
+		_path([
+			Vector3i(4, 0, 0),
+			Vector3i(4, 1, 0),
+			Vector3i(3, 1, 0),
+			Vector3i(2, 1, 0),
+			Vector3i(1, 1, 0),
+			Vector3i(0, 1, 0),
+			Vector3i(0, 0, 0),
+		]),
 	)
 	_assert_true(into_generator.ok, "B1 edge into generator allowed in permissive placement")
 
@@ -365,10 +378,19 @@ func _run_split_tests() -> void:
 		junction.node_id,
 		_path([Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0)]),
 	)
+	## Shares interior wire cell (1, 0) with the trunk but routes around junction (2, 0).
 	var long_edge = graph_b.add_edge(
 		g.node_id,
 		s.node_id,
-		_path([Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0), Vector3i(3, 0, 0), Vector3i(4, 0, 0)]),
+		_path([
+			Vector3i(0, 0, 0),
+			Vector3i(1, 0, 0),
+			Vector3i(1, 1, 0),
+			Vector3i(2, 1, 0),
+			Vector3i(3, 1, 0),
+			Vector3i(4, 1, 0),
+			Vector3i(4, 0, 0),
+		]),
 	)
 	_assert_true(long_edge.ok, "G5 parallel interior path allowed in permissive placement")
 

@@ -3,11 +3,19 @@ extends Node2D
 const BASE = GameState.BASE
 const PlacementDraftScript = preload("res://scripts/sim/placement_draft.gd")
 const PlacementSnapScript = preload("res://scripts/sim/placement_snap.gd")
+const PowerLineDraftScript = preload("res://scripts/sim/power_line_draft.gd")
 const GraphOpResultScript = preload("res://scripts/sim/graph/graph_op_result.gd")
 const PlacementRejectionScript = preload("res://scripts/sim/placement_rejection.gd")
 const GraphNodeKindScript = preload("res://scripts/sim/graph/graph_node_kind.gd")
 const WirePathGeometryScript = preload("res://scripts/sim/wire_path_geometry.gd")
 const VisualLayersScript = preload("../scripts/visual/visual_layers.gd")
+const TierVisualsScript = preload("res://scripts/visual/tier_visuals.gd")
+const PowerLineTowerMarkerScript = preload("res://scenes/Entities/power_line/power_line_tower_marker.gd")
+const GlobalColoursScript = preload("res://autoloader/GlobalColours.gd")
+
+signal zone_drag_started()
+signal zone_drag_updated(end_cell: Vector3i)
+signal zone_drag_ended()
 
 var lines: Array[Line2D] = [] as Array[Line2D]
 var preview_joints: Array[Node2D] = [] as Array[Node2D]
@@ -26,50 +34,90 @@ var layer_view = BASE
 var preview_circle: Polygon2D = null
 var preview_ring: Line2D = null
 var _draft = null
-var _proposed_cycle_color := GlobalColours.WIRE_PREVIEW_INVALID
+var _power_line_draft = null
+var _power_line_drag_active := false
+var _proposed_cycle_color: Color = Color("#FF5A36")
 var _zone_drag_active := false
 var _zone_drag_anchor := Vector3i.ZERO
+var _zone_drag_end := Vector3i.ZERO
 
 
 func _ready() -> void:
 	position = Vector2(0, 0)
+	_proposed_cycle_color = GlobalColoursScript.WIRE_PREVIEW_INVALID
 	create_preview_circle()
 
 
 func create_preview_circle() -> void:
 	preview_circle = Polygon2D.new()
 	preview_ring = Line2D.new()
-	var radius = 12.0
-	var points = 32
-	var circle_points: Array[Vector2] = []
-	for i in points:
-		var angle = TAU * i / points
-		var p = Vector2(cos(angle), sin(angle)) * radius
-		circle_points.append(p)
-
+	var circle_points: Array[Vector2] = WirePathGeometryScript.make_joint_points()
 	preview_circle.polygon = circle_points
-	preview_circle.color = GlobalColours.WIRE_CORE
+	preview_circle.color = GlobalColoursScript.WIRE_NODE
 	VisualLayersScript.apply_wire_child(preview_circle, VisualLayersScript.WIRE_JOINT_FILL)
 	add_child(preview_circle)
 
-	preview_ring.width = 4.0
-	preview_ring.default_color = GlobalColours.WIRE_SHEATH
+	preview_ring.width = WirePathGeometryScript.JOINT_STROKE_WIDTH
+	preview_ring.default_color = GlobalColoursScript.WIRE_NODE_RING
 	preview_ring.closed = true
 	for p in circle_points:
 		preview_ring.add_point(p)
 	VisualLayersScript.apply_wire_child(preview_ring, VisualLayersScript.WIRE_JOINT_RING)
 	add_child(preview_ring)
+	preview_circle.hide()
+	preview_ring.hide()
+
+
+func reset_previews_for_run() -> void:
+	if is_dragging:
+		return
+	is_dragging = false
+	is_deleting = false
+	_power_line_drag_active = false
+	var was_zone_drag: bool = _zone_drag_active
+	_zone_drag_active = false
+	_draft = null
+	_power_line_draft = null
+	clear_preview_lines()
+	if preview_circle != null:
+		preview_circle.hide()
+	if preview_ring != null:
+		preview_ring.hide()
+	if was_zone_drag:
+		zone_drag_ended.emit()
 
 
 func _process(_delta: float) -> void:
+	if _zone_drag_active:
+		_emit_zone_drag_if_end_changed()
 	layer_view = BASE
 	if is_dragging:
 		preview_circle.show()
 		preview_ring.show()
 		extend_active_draft()
 		_update_drag_preview()
+	elif _power_line_draft != null and _power_line_draft.is_active:
+		preview_circle.hide()
+		preview_ring.hide()
+		_update_power_line_preview()
+	elif _is_power_line_mode(_get_sim()):
+		preview_circle.hide()
+		preview_ring.hide()
+		_update_power_line_start_preview()
 	elif is_deleting:
+		var sim = _get_sim()
+		if _has_active_token_or_building_placement(sim):
+			is_deleting = false
+			return
 		manage_wire_deletion()
+	else:
+		if preview_circle != null:
+			preview_circle.hide()
+		if preview_ring != null:
+			preview_ring.hide()
+		## Clear leftover power-line pole previews when leaving the mode.
+		if not preview_joints.is_empty() and not is_dragging:
+			clear_preview_lines()
 
 
 func _get_sim():
@@ -133,12 +181,16 @@ func _update_drag_preview() -> void:
 	var snap: Dictionary = sim.placement.resolve_snap_target(get_global_mouse_position())
 	var endpoint: Vector3i = snap["cell"]
 	var preview_state: Dictionary = sim.placement.get_draft_preview_state(_draft, endpoint)
-	var blocked: bool = preview_state.get("blocked_by_inventory", false)
-	var core_color := GlobalColours.WIRE_CORE
-	var sheath_color := GlobalColours.WIRE_SHEATH
+	var blocked: bool = (
+		preview_state.get("blocked_by_inventory", false)
+		or preview_state.get("blocked_by_reverse_overlap", false)
+		or preview_state.get("blocked_by_obstruction", false)
+	)
+	var core_color := GlobalColoursScript.WIRE_CORE
+	var sheath_color := GlobalColoursScript.WIRE_SHEATH
 	if blocked:
-		core_color = GlobalColours.WIRE_PREVIEW_INVALID
-		sheath_color = GlobalColours.WIRE_PREVIEW_INVALID
+		core_color = GlobalColoursScript.WIRE_PREVIEW_INVALID
+		sheath_color = GlobalColoursScript.WIRE_PREVIEW_INVALID
 	draw_draft_preview(
 		preview_state["path_cells"],
 		preview_state["proposed_endpoint"],
@@ -166,30 +218,31 @@ func draw_draft_preview(
 		proposed_endpoint != Vector3i.ZERO,
 	)
 	var geometry: Dictionary = WirePathGeometryScript.derive(full_path)
+	## Preview = centre-to-centre unique path segments only (no floating joint discs).
 	for segment in geometry["segments"]:
 		_draw_preview_segment(segment["from"], segment["to"], core_color, sheath_color)
-
-	for joint_cell in geometry["wire_joint_cells"]:
-		_draw_preview_joint(joint_cell, core_color, sheath_color)
 
 	if not full_path.is_empty():
 		var end_world := GridManager.grid_to_world(full_path[full_path.size() - 1])
 		preview_circle.global_position = end_world
 		preview_ring.global_position = end_world
+		preview_circle.show()
+		preview_ring.show()
 		if endpoint_snapped:
-			preview_circle.color = GlobalColours.WIRE_FAST_CORE
-			preview_ring.default_color = GlobalColours.WIRE_FAST_CORE
+			preview_circle.color = GlobalColoursScript.WIRE_CORE
+			preview_ring.default_color = GlobalColoursScript.WIRE_SHEATH
 		else:
 			preview_circle.color = core_color
 			preview_ring.default_color = sheath_color
 
 	if show_blocked_endpoint and blocked_endpoint != Vector3i.ZERO:
 		var blocked_world := GridManager.grid_to_world(blocked_endpoint)
-		_draw_preview_joint(blocked_endpoint, GlobalColours.WIRE_PREVIEW_INVALID, GlobalColours.WIRE_PREVIEW_INVALID)
 		preview_circle.global_position = blocked_world
 		preview_ring.global_position = blocked_world
-		preview_circle.color = GlobalColours.WIRE_PREVIEW_INVALID
-		preview_ring.default_color = GlobalColours.WIRE_PREVIEW_INVALID
+		preview_circle.color = GlobalColoursScript.WIRE_PREVIEW_INVALID
+		preview_ring.default_color = GlobalColoursScript.WIRE_PREVIEW_INVALID
+		preview_circle.show()
+		preview_ring.show()
 
 
 func _draw_preview_joint(cell: Vector3i, core_color: Color, sheath_color: Color) -> void:
@@ -222,12 +275,21 @@ func _draw_preview_segment(
 	to_cell: Vector3i,
 	core_color: Color,
 	sheath_color: Color,
+	use_power_line_width: bool = false,
 ) -> void:
 	var world_from := GridManager.grid_to_world(from_cell)
 	var world_to := GridManager.grid_to_world(to_cell)
 
 	var sheath = Line2D.new()
-	sheath.width = WirePathGeometryScript.SHEATH_WIDTH
+	sheath.width = (
+		WirePathGeometryScript.POWER_LINE_SHEATH_WIDTH
+		if use_power_line_width
+		else WirePathGeometryScript.SHEATH_WIDTH
+	)
+	sheath.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	sheath.end_cap_mode = Line2D.LINE_CAP_ROUND
+	sheath.joint_mode = Line2D.LINE_JOINT_ROUND
+	sheath.antialiased = true
 	sheath.default_color = sheath_color
 	sheath.add_point(world_from)
 	sheath.add_point(world_to)
@@ -236,7 +298,15 @@ func _draw_preview_segment(
 	add_child(sheath)
 
 	var core = Line2D.new()
-	core.width = WirePathGeometryScript.CORE_WIDTH
+	core.width = (
+		WirePathGeometryScript.POWER_LINE_CORE_WIDTH
+		if use_power_line_width
+		else WirePathGeometryScript.CORE_WIDTH
+	)
+	core.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	core.end_cap_mode = Line2D.LINE_CAP_ROUND
+	core.joint_mode = Line2D.LINE_JOINT_ROUND
+	core.antialiased = true
 	core.default_color = core_color
 	core.add_point(world_from)
 	core.add_point(world_to)
@@ -267,6 +337,29 @@ func _placement_input_allowed() -> bool:
 	return true
 
 
+func _has_active_token_or_building_placement(sim) -> bool:
+	if sim == null or sim.upgrade_service == null:
+		return false
+	var service = sim.upgrade_service
+	if service.is_building_placement_mode():
+		return true
+	if service.is_zone_placement_mode():
+		return true
+	if service.is_power_line_placement_mode():
+		return true
+	if service.demolish_mode_active or service.speed_token_mode_active:
+		return true
+	if service.placement_mode == "standard_wire":
+		return true
+	return false
+
+
+func _debug_log_placement_input(message: String) -> void:
+	if not GameState.show_debug_ui:
+		return
+	print("[PlacementInput] %s" % message)
+
+
 func _get_level_simulation():
 	if GridManager != null:
 		return GridManager.get_level_simulation()
@@ -279,9 +372,32 @@ func _unhandled_input(event: InputEvent) -> void:
 			_debug_deliver_sink_under_cursor()
 		if event.keycode == KEY_U and _placement_input_allowed():
 			_try_speed_token_at_cursor()
+		if event.keycode == KEY_ESCAPE and _placement_input_allowed():
+			if _cancel_power_line_placement():
+				get_viewport().set_input_as_handled()
+				return
+			var sim = _get_sim()
+			if is_dragging:
+				is_dragging = false
+				_draft = null
+				clear_preview_lines()
+				get_viewport().set_input_as_handled()
+				return
+			if sim != null and sim.upgrade_service != null and _has_active_token_or_building_placement(sim):
+				sim.upgrade_service.cancel_placement_mode()
+				get_viewport().set_input_as_handled()
+				return
 	if event is InputEventMouseButton:
 		if _placement_input_allowed():
+			var sim = _get_sim()
 			if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				_debug_log_placement_input(
+					"left_press mode=%s cell=%s"
+					% [
+						_sim_placement_mode_label(sim),
+						str(GridManager.world_to_grid(get_global_mouse_position(), BASE)),
+					]
+				)
 				if _try_demolish_at_cursor():
 					return
 				if _try_speed_token_at_cursor():
@@ -290,12 +406,27 @@ func _unhandled_input(event: InputEvent) -> void:
 					return
 				if _try_place_building_at_cursor():
 					return
+				if _handle_power_line_press():
+					return
 				start_wire_drag()
 			elif event.button_index == MOUSE_BUTTON_LEFT and event.is_released():
 				if _release_zone_drag():
 					return
+				if _handle_power_line_release():
+					return
 				release_drag()
 			elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+				if _has_active_token_or_building_placement(sim):
+					_debug_log_placement_input(
+						"right_press blocked deletion mode=%s"
+						% _sim_placement_mode_label(sim)
+					)
+					if sim != null and sim.upgrade_service != null:
+						sim.upgrade_service.cancel_placement_mode()
+					is_deleting = false
+					return
+				if _cancel_power_line_placement():
+					return
 				if _try_reclaim_building_at_cursor():
 					return
 				is_deleting = true
@@ -307,6 +438,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func start_wire_drag() -> void:
 	var sim = _get_sim()
 	if sim == null:
+		return
+	if sim.upgrade_service != null and sim.upgrade_service.is_power_line_placement_mode():
 		return
 	if not _can_begin_wire_placement(sim):
 		return
@@ -332,10 +465,10 @@ func _show_invalid_start_feedback(cell: Vector3i) -> void:
 	if entity != null and entity.has_method("loop_indication"):
 		entity.loop_indication()
 	preview_circle.global_position = GridManager.grid_to_world(cell)
-	preview_circle.color = GlobalColours.WIRE_PREVIEW_INVALID
+	preview_circle.color = GlobalColoursScript.WIRE_PREVIEW_INVALID
 	preview_circle.show()
 	preview_ring.show()
-	preview_ring.default_color = GlobalColours.WIRE_PREVIEW_INVALID
+	preview_ring.default_color = GlobalColoursScript.WIRE_PREVIEW_INVALID
 
 
 func release_drag() -> void:
@@ -477,12 +610,153 @@ func _debug_deliver_sink_under_cursor() -> void:
 	sim.sinks.debug_deliver_active_request_for_sink(node.get_id())
 
 
+func _can_begin_power_line_placement(sim) -> bool:
+	if sim.placement != null and sim.placement.placement_debug_free_wires:
+		return true
+	if sim.upgrade_service != null:
+		return sim.upgrade_service.get_power_line_available() > 0
+	return false
+
+
+func _is_power_line_mode(sim) -> bool:
+	return sim != null and sim.upgrade_service != null and sim.upgrade_service.is_power_line_placement_mode()
+
+
+func _handle_power_line_press() -> bool:
+	var sim = _get_sim()
+	if not _is_power_line_mode(sim):
+		return false
+	if not _can_begin_power_line_placement(sim):
+		return true
+	var snap: Dictionary = sim.placement.resolve_snap_target(get_global_mouse_position())
+	var cell: Vector3i = snap["cell"]
+	if not _is_placeable_cell(cell):
+		return true
+	_power_line_drag_active = true
+	if _power_line_draft == null or not _power_line_draft.is_active:
+		_power_line_draft = sim.placement.begin_power_line_draft(cell)
+		if not _power_line_draft.is_active:
+			_show_invalid_start_feedback(cell)
+			_power_line_draft = null
+		return true
+	if _power_line_draft.awaiting_second:
+		_commit_power_line_at(cell)
+	return true
+
+
+func _handle_power_line_release() -> bool:
+	if not _power_line_drag_active:
+		return false
+	_power_line_drag_active = false
+	var sim = _get_sim()
+	if not _is_power_line_mode(sim):
+		return false
+	if _power_line_draft == null or not _power_line_draft.is_active or not _power_line_draft.awaiting_second:
+		return true
+	var snap: Dictionary = sim.placement.resolve_snap_target(get_global_mouse_position())
+	var cell: Vector3i = snap["cell"]
+	if cell != _power_line_draft.start_cell:
+		_commit_power_line_at(cell)
+	return true
+
+
+func _commit_power_line_at(cell: Vector3i) -> void:
+	var sim = _get_sim()
+	if sim == null or _power_line_draft == null:
+		return
+	var preview = sim.placement.preview_power_line_commit(_power_line_draft, cell)
+	if preview == null or not preview.ok:
+		if preview != null and preview.code == GraphOpResultScript.Code.CYCLE_DETECTED:
+			_show_cycle_feedback(preview)
+		clear_preview_lines()
+		sim.placement.cancel_power_line_draft(_power_line_draft)
+		_power_line_draft = null
+		return
+	var result = sim.placement.commit_power_line_draft(_power_line_draft, cell)
+	if result == null or not result.ok:
+		if result != null and result.code == GraphOpResultScript.Code.CYCLE_DETECTED:
+			_show_cycle_feedback(result)
+	clear_preview_lines()
+	_power_line_draft = null
+	if sim.upgrade_service != null and sim.upgrade_service.get_power_line_available() <= 0:
+		if not sim.placement.placement_debug_free_wires:
+			sim.upgrade_service.cancel_placement_mode()
+
+
+func _cancel_power_line_placement() -> bool:
+	if _power_line_draft == null or not _power_line_draft.is_active:
+		return false
+	var sim = _get_sim()
+	if sim != null:
+		sim.placement.cancel_power_line_draft(_power_line_draft)
+	clear_preview_lines()
+	_power_line_draft = null
+	_power_line_drag_active = false
+	return true
+
+
+func _update_power_line_preview() -> void:
+	var sim = _get_sim()
+	if sim == null or _power_line_draft == null or not _power_line_draft.is_active:
+		return
+	var snap: Dictionary = sim.placement.resolve_snap_target(get_global_mouse_position())
+	var end_cell: Vector3i = snap["cell"]
+	clear_preview_lines()
+	var state: Dictionary = sim.placement.get_power_line_preview_state(_power_line_draft, end_cell)
+	var valid: bool = state.get("valid", false) and not state.get("blocked_by_inventory", false)
+	var core_color := GlobalColoursScript.WIRE_CORE if valid else GlobalColoursScript.WIRE_PREVIEW_INVALID
+	var sheath_color := GlobalColoursScript.WIRE_SHEATH if valid else Color("#7A2200")
+	_draw_preview_segment(_power_line_draft.start_cell, end_cell, core_color, sheath_color, true)
+	_draw_power_line_preview_icon(_power_line_draft.start_cell, valid)
+	_draw_power_line_preview_icon(end_cell, valid)
+
+
+func _update_power_line_start_preview() -> void:
+	var sim = _get_sim()
+	if sim == null or sim.placement == null:
+		return
+	var snap: Dictionary = sim.placement.resolve_snap_target(get_global_mouse_position())
+	var cell: Vector3i = snap["cell"]
+	clear_preview_lines()
+	var valid: bool = (
+		_is_placeable_cell(cell)
+		and sim.placement.can_begin_power_line_at(cell)
+		and _can_begin_power_line_placement(sim)
+	)
+	_draw_power_line_preview_icon(cell, valid)
+
+
+func _draw_power_line_preview_icon(cell: Vector3i, valid: bool) -> void:
+	var world := GridManager.grid_to_world(cell)
+	var holder := Node2D.new()
+	holder.global_position = world
+	VisualLayersScript.apply_wire_preview_root(holder)
+	var sprite := Sprite2D.new()
+	## Reuse the placed tower art (pgplace), not the inventory token icon.
+	sprite.texture = PowerLineTowerMarkerScript.placed_texture()
+	sprite.centered = true
+	if sprite.texture != null:
+		TierVisualsScript.fit_sprite_to_cell(sprite, TierVisualsScript.BUILDING_TARGET_PIXELS)
+	if valid:
+		sprite.modulate = Color(1.0, 1.0, 1.0, 0.72)
+	else:
+		sprite.modulate = Color(
+			GlobalColoursScript.WIRE_PREVIEW_INVALID.r,
+			GlobalColoursScript.WIRE_PREVIEW_INVALID.g,
+			GlobalColoursScript.WIRE_PREVIEW_INVALID.b,
+			0.78,
+		)
+	holder.add_child(sprite)
+	preview_joints.append(holder)
+	add_child(holder)
+
+
 func _can_begin_wire_placement(sim) -> bool:
 	if sim.placement != null and sim.placement.placement_debug_free_wires:
 		return true
 	if sim.upgrade_service != null:
 		return sim.upgrade_service.get_wire_length_available() > 0
-	return GameState.wire_inventory[BASE] > 0
+	return false
 
 
 func _is_placeable_cell(cell: Vector3i) -> bool:
@@ -528,7 +802,26 @@ func get_zone_drag_anchor() -> Vector3i:
 
 
 func get_zone_drag_end() -> Vector3i:
-	return GridManager.world_to_grid(get_global_mouse_position(), BASE)
+	if _zone_drag_active:
+		return _zone_drag_end
+	return _zone_cell_at_mouse()
+
+
+func _emit_zone_drag_if_end_changed() -> void:
+	var end_cell: Vector3i = _zone_cell_at_mouse()
+	if end_cell == _zone_drag_end:
+		return
+	_zone_drag_end = end_cell
+	zone_drag_updated.emit(end_cell)
+
+
+func _zone_cell_at_mouse() -> Vector3i:
+	var cell: Vector3i = GridManager.world_to_grid(get_global_mouse_position(), BASE)
+	if GridManager.has_method("clamp_to_base_cell"):
+		return GridManager.clamp_to_base_cell(cell)
+	if GridManager.has_method("is_base_cell_in_bounds"):
+		return cell if GridManager.is_base_cell_in_bounds(cell) else _zone_drag_anchor
+	return cell
 
 
 func _start_zone_drag() -> bool:
@@ -543,7 +836,10 @@ func _start_zone_drag() -> bool:
 	if not sim.upgrade_service.has_inventory_for_slot("zone_t%d" % tier):
 		return false
 	_zone_drag_active = true
-	_zone_drag_anchor = GridManager.world_to_grid(get_global_mouse_position(), BASE)
+	_zone_drag_anchor = _zone_cell_at_mouse()
+	_zone_drag_end = _zone_drag_anchor
+	zone_drag_started.emit()
+	zone_drag_updated.emit(_zone_drag_end)
 	return true
 
 
@@ -551,6 +847,7 @@ func _release_zone_drag() -> bool:
 	if not _zone_drag_active:
 		return false
 	_zone_drag_active = false
+	zone_drag_ended.emit()
 	var sim = _get_sim()
 	if sim == null or sim.upgrade_service == null or sim.zone_placement == null:
 		return true
@@ -574,11 +871,52 @@ func _try_place_building_at_cursor() -> bool:
 	if slot_id.is_empty():
 		return false
 	var cell: Vector3i = GridManager.world_to_grid(get_global_mouse_position(), BASE)
+	var tokens_before: int = _inventory_count_for_slot(sim.upgrade_service, slot_id)
+	var can_apply: bool = sim.upgrade_service.can_apply_inventory_to_cell(slot_id, cell)
+	_debug_log_placement_input(
+		"building slot=%s cell=%s can_apply=%s tokens_before=%d"
+		% [slot_id, str(cell), str(can_apply).to_lower(), tokens_before]
+	)
 	var result: Dictionary = sim.building_placement.commit_place(cell, slot_id)
-	if result.get("ok", false):
-		sim.upgrade_service.cancel_placement_mode()
+	if not result.get("ok", false):
+		_debug_log_placement_input(
+			"building rejected reason=%s tokens_after=%d"
+			% [
+				String(result.get("reason", "unknown")),
+				_inventory_count_for_slot(sim.upgrade_service, slot_id),
+			]
+		)
 		return true
-	return false
+	sim.upgrade_service.cancel_placement_mode()
+	_debug_log_placement_input(
+		"building placed slot=%s tokens_after=%d"
+		% [slot_id, _inventory_count_for_slot(sim.upgrade_service, slot_id)]
+	)
+	return true
+
+
+func _inventory_count_for_slot(service, slot_id: String) -> int:
+	if service == null or service.inventory == null:
+		return 0
+	match slot_id:
+		"universal_generator":
+			return service.inventory.universal_generator_tokens
+		"transformer_up":
+			return service.inventory.generic_step_up_tokens
+		"transformer_down":
+			return service.inventory.generic_step_down_tokens
+		_:
+			if slot_id.begins_with("generator_t"):
+				return service.inventory.get_generator_token_count(
+					int(slot_id.substr("generator_t".length()))
+				)
+	return 0
+
+
+func _sim_placement_mode_label(sim) -> String:
+	if sim == null or sim.upgrade_service == null:
+		return "none"
+	return String(sim.upgrade_service.placement_mode)
 
 
 func _try_reclaim_building_at_cursor() -> bool:

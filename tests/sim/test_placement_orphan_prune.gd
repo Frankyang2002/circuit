@@ -1,6 +1,7 @@
 extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
+const SimTestFactory = preload("res://tests/sim/sim_test_factory.gd")
 
 var _runner: TestSuiteRunner
 
@@ -48,14 +49,7 @@ func _load_scripts() -> void:
 
 
 func _harness(inventory: int = 20):
-	var sim = {
-		"graph": GridGraph.new(),
-		"binding": GridGraphBinding.new(),
-	}
-	sim.placement = PlacementController.new(sim)
-	sim.placement.test_wire_inventory = inventory
-	sim.placement.test_spatial_grid = {}
-	return sim
+	return SimTestFactory.make_placement_sim(inventory)
 
 
 func _branch_setup(sim) -> Dictionary:
@@ -155,7 +149,7 @@ func _run_orphan_prune_tests() -> void:
 		_runner.assert_true(preview.edge_ids.size() >= 2, "OP7 preview includes orphan edges")
 		_runner.assert_true(upstream_id in preview.edge_ids, "OP7 preview includes selected edge")
 
-		var inventory_before = sim.placement.test_wire_inventory
+		var inventory_before = SimTestFactory.wire_length(sim)
 		var delete_preview = sim.placement.preview_deletion_at_cell(Vector3i(2, 0, 0))
 		var refund_total: int = 0
 		var refund_map: Dictionary = sim.placement.calculate_wire_refund_for_edges(
@@ -167,7 +161,7 @@ func _run_orphan_prune_tests() -> void:
 		_runner.assert_true(delete_upstream.ok, "OP8 upstream delete succeeds")
 		_runner.assert_eq(sim.graph.get_all_edge_ids().size(), 0, "OP8 upstream delete prunes sink fragments")
 		_runner.assert_eq(
-			sim.placement.test_wire_inventory,
+			SimTestFactory.wire_length(sim),
 			inventory_before + refund_total,
 			"OP8 inventory refunded on delete",
 		)

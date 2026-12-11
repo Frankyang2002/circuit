@@ -6,30 +6,20 @@ const SinkTierConfig = preload("../sim/sink/sink_tier_config.gd")
 const StartingSinkConfig = preload("starting_sink_config.gd")
 const SpawnPhaseConfig = preload("spawn_phase_config.gd")
 
-const MVP_CONFIG_PATH := "res://resources/run/mvp_run_config.tres"
 const SINK_TIER_CONFIG_PATH := "res://resources/run/sink_tier_config.tres"
 
 
+## Editor/test autostart config. Campaign and Free Play do not use this;
+## they resolve RunConfig from LevelPresets / FreePlayConfig.
 static func mvp_config() -> RunConfig:
-	if ResourceLoader.exists(MVP_CONFIG_PATH):
-		var loaded = load(MVP_CONFIG_PATH)
-		if loaded is RunConfig:
-			return (loaded as RunConfig).duplicate_config()
 	return _build_fallback_mvp_config()
 
 
 static func _build_fallback_mvp_config() -> RunConfig:
 	var config := RunConfig.new()
 	config.config_id = "mvp"
-	config.failure_limit = 5
-	config.starting_standard_wire = 20
 	config.run_seed = 1337
-	config.failed_sink_cleanup_delay = 2.0
-	config.min_building_distance = 2
-	config.min_starting_infrastructure_distance = 2
-	config.final_progression_cycle_id = "cycle_02"
-	config.sink_development_duration = 3.0
-	config.starting_sink_grace_period = 0.0
+	config.final_progression_cycle_id = "cycle_06"
 	config.starting_generator_cell_x = 0
 	config.starting_generator_cell_y = 0
 	config.starting_generator_cell_layer = 0

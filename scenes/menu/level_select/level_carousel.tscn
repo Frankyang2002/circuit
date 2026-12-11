@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3 uid="uid://levelcarousel01"]
+[gd_scene format=3 uid="uid://c438wst0303lk"]
 
-[ext_resource type="Script" path="res://scripts/menu/level_select/level_carousel.gd" id="1"]
+[ext_resource type="Script" uid="uid://bph7b00ewghw8" path="res://scripts/menu/level_select/level_carousel.gd" id="1"]
 
-[node name="LevelCarousel" type="Control"]
+[node name="LevelCarousel" type="Control" unique_id=154158065]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

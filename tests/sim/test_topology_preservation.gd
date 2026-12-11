@@ -1,7 +1,7 @@
 extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
-const FIXED_STEP: float = 1.0 / 60.0
+const SimTestFactory = preload("res://tests/sim/sim_test_factory.gd")
 
 var _runner: TestSuiteRunner
 
@@ -31,6 +31,8 @@ func run_all() -> Dictionary:
 	_run_packet_remap_tests()
 	_run_invalidation_scope_tests()
 	_run_gameplay_integration_test()
+	_run_junction_split_survival_tests()
+	_run_junction_insertion_cases()
 	_runner.summary("Topology preservation tests")
 	return _result()
 
@@ -67,25 +69,7 @@ func _load_scripts() -> void:
 
 
 func _harness(slot_count: int = 1):
-	var graph = GridGraph.new()
-	var generators = GeneratorRegistry.new()
-	var sinks = SinkSystem.new()
-	var sim = {
-		"graph": graph,
-		"generators": generators,
-		"sinks": sinks,
-		"binding": null,
-		"placement": null,
-	}
-	var generator_system = GeneratorSystem.new()
-	generator_system.configure(sim)
-	sim["generator_system"] = generator_system
-	var dispatcher = DemandDispatcherScript.new()
-	dispatcher.configure(sim)
-	sim["dispatcher"] = dispatcher
-	var packet_system = PacketSystemScript.new()
-	packet_system.configure(sim)
-	sim["packet_system"] = packet_system
+	var sim = SimTestFactory.make_packet_sim()
 	_attach_topology_helpers(sim)
 	return sim
 
@@ -127,34 +111,27 @@ func _attach_topology_helpers(sim: Dictionary) -> void:
 		if change_record == null or not change_record.has_split_migrations():
 			_finalize_topology_notifications(sim)
 			return true
-		var routes_snapshot: Dictionary = sim.dispatcher.get_committed_routes_snapshot()
-		var replacements: Dictionary = {}
+		var ok := true
 		for migration in change_record.split_migrations:
 			if migration == null:
-				return false
-			var split_replacements: Dictionary = RouteTopologyMigratorScript.build_split_replacements(
+				ok = false
+				continue
+			var routes_snapshot: Dictionary = sim.dispatcher.get_committed_routes_snapshot()
+			var replacements: Dictionary = RouteTopologyMigratorScript.build_split_replacements(
 				sim.graph,
 				routes_snapshot,
 				migration,
 				false,
 			)
-			if split_replacements.is_empty() and _routes_use_split_edge(routes_snapshot, migration):
-				return false
-			for route_id_key in split_replacements.keys():
-				replacements[int(route_id_key)] = split_replacements[route_id_key]
-		for migration in change_record.split_migrations:
-			if migration == null:
-				return false
+			if replacements.is_empty() and _routes_use_split_edge(routes_snapshot, migration):
+				ok = false
 			if not sim.packet_system.preview_edge_split_migration(migration, replacements):
-				return false
-		sim.dispatcher.apply_route_replacements(replacements)
-		for migration in change_record.split_migrations:
-			if migration == null:
-				return false
+				ok = false
+			sim.dispatcher.apply_route_replacements(replacements)
 			if not sim.packet_system.apply_edge_split_migration(migration, replacements):
-				return false
+				ok = false
 		_finalize_topology_notifications(sim)
-		return true
+		return ok
 
 
 func _finalize_topology_notifications(sim: Dictionary) -> void:
@@ -171,37 +148,27 @@ func _routes_use_split_edge(routes_snapshot: Dictionary, split) -> bool:
 
 
 func _path(cells: Array) -> Array[Vector3i]:
-	var out: Array[Vector3i] = []
-	for cell in cells:
-		out.append(cell)
-	return out
+	return SimTestFactory.typed_path(cells)
 
 
 func _add_edge(graph, from_id: int, to_id: int, cells: Array) -> int:
-	return graph.add_edge(from_id, to_id, _path(cells)).edge_id
+	return SimTestFactory.add_edge(graph, from_id, to_id, cells)
 
 
 func _make_request(sim, sink_id: int, tier: int = 1) -> int:
-	sim.sinks.register_sink(sink_id, tier, 0.1)
-	sim.sinks.advance(0.2)
-	return sim.sinks.get_active_request_id(sink_id)
+	return SimTestFactory.make_request(sim, sink_id, tier)
 
 
 func _tick(sim, seconds: float) -> void:
-	sim.sinks.advance(seconds)
-	sim.dispatcher.advance(seconds)
-	sim.generator_system.advance(seconds)
-	sim.packet_system.advance(seconds)
+	SimTestFactory.tick_with_packets(sim, seconds)
 
 
 func _tick_no_packets(sim, seconds: float) -> void:
-	sim.sinks.advance(seconds)
-	sim.dispatcher.advance(seconds)
-	sim.generator_system.advance(seconds)
+	SimTestFactory.tick(sim, seconds)
 
 
 func _tick_one_packet_step(sim) -> void:
-	sim.packet_system.advance(FIXED_STEP)
+	SimTestFactory.tick_packet_step(sim)
 
 
 func _reserve(sim, sink_id: int, tier: int = 1) -> int:
@@ -501,8 +468,14 @@ func _run_packet_remap_tests() -> void:
 			ex_setup.branch_path,
 		)
 		var ex_after = exact.packet_system.get_packet_for_request(req_ex)
-		_runner.assert_eq(ex_after.get_current_edge_id(), ex_setup.trunk_id, "TP22 exact split stays upstream")
-		_runner.assert_eq(ex_after.get_route_edge_index(), split_index, "TP22 exact split index")
+		var ex_migration = ex_split.result.topology_change.get_primary_split()
+		_runner.assert_eq(
+			ex_after.get_current_edge_id(),
+			ex_migration.continuation_edge_id,
+			"TP22 exact split occupies J->B at the junction",
+		)
+		_runner.assert_eq(ex_after.get_route_edge_index(), split_index + 1, "TP22 exact split index")
+		_runner.assert_true(ex_after.get_edge_progress() < MovementConfig.PROGRESS_EPSILON * 2.0, "TP22 exact split progress 0")
 
 		var down = _harness()
 		var down_gen = down.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
@@ -786,3 +759,456 @@ func _run_gameplay_integration_test() -> void:
 	_runner.run_case("topology_gameplay_integration", func() -> void:
 		_runner.assert_true(true, "GI gameplay covered by topology_preservation_core")
 	)
+
+
+func _run_junction_split_survival_tests() -> void:
+	_runner.run_case("junction_split_keeps_midway_packet", func() -> void:
+		var sim = _harness()
+		var setup = _build_trunk(sim)
+		var req_a := _reserve(sim, setup.sink_a.node_id, 1)
+		_release_packet(sim, req_a)
+		var preview = sim.graph.validate_split_and_add_edge(
+			setup.trunk_id,
+			setup.split_cell,
+			GridGraph.SplitDirection.BRANCH_OUT,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		_runner.assert_true(preview.ok, "JS1 branch preview ok")
+		var split_progress: float = preview.topology_change.get_primary_split().split_progress
+		while true:
+			_tick_one_packet_step(sim)
+			var moving = sim.packet_system.get_packet_for_request(req_a)
+			_runner.assert_not_null(moving, "JS1 packet exists while advancing")
+			if moving.get_current_edge_id() == setup.trunk_id and moving.get_edge_progress() > split_progress:
+				break
+		var packet_id: int = sim.packet_system.get_packet_for_request(req_a).get_packet_id()
+		var split = _split_branch(
+			sim,
+			setup.trunk_id,
+			setup.split_cell,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var after = sim.packet_system.get_packet_for_request(req_a)
+		_runner.assert_not_null(after, "JS1 packet survives junction insert")
+		_runner.assert_eq(after.get_packet_id(), packet_id, "JS1 packet id preserved")
+		var migration = split.result.topology_change.get_primary_split()
+		_runner.assert_eq(after.get_current_edge_id(), migration.continuation_edge_id, "JS1 continues toward B")
+		for _i in range(1200):
+			_tick_one_packet_step(sim)
+			if sim.sinks.get_request(req_a).state == DemandRequestState.State.DELIVERED:
+				break
+		_runner.assert_eq(
+			sim.sinks.get_request(req_a).state,
+			DemandRequestState.State.DELIVERED,
+			"JS1 packet still reaches B",
+		)
+	)
+
+	_runner.run_case("junction_split_preserves_packet_order", func() -> void:
+		var sim = _harness()
+		var setup = _build_trunk(sim)
+		var req_lead := _reserve(sim, setup.sink_a.node_id, 1)
+		_release_packet(sim, req_lead)
+		var preview = sim.graph.validate_split_and_add_edge(
+			setup.trunk_id,
+			setup.split_cell,
+			GridGraph.SplitDirection.BRANCH_OUT,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var split_progress: float = preview.topology_change.get_primary_split().split_progress
+		while true:
+			_tick_one_packet_step(sim)
+			var lead = sim.packet_system.get_packet_for_request(req_lead)
+			if lead.get_current_edge_id() == setup.trunk_id and lead.get_edge_progress() > split_progress + 0.8:
+				break
+		var lead_before = sim.packet_system.get_packet_for_request(req_lead)
+		var PacketRecordScript = load("res://scripts/sim/packet/packet_record.gd")
+		var PacketStateScript = load("res://scripts/sim/packet/packet_state.gd")
+		var trail = PacketRecordScript.new()
+		trail.packet_id = 90001
+		trail.request_id = -1
+		trail.route_id = lead_before.get_route_id()
+		trail.generator_node_id = lead_before.get_generator_node_id()
+		trail.sink_node_id = lead_before.get_sink_node_id()
+		trail.energy_tier = lead_before.get_energy_tier()
+		trail.route_edge_index = lead_before.get_route_edge_index()
+		trail.edge_progress = lead_before.get_edge_progress() - 0.5
+		trail.state = PacketStateScript.State.MOVING
+		trail.current_edge_id = lead_before.get_current_edge_id()
+		sim.packet_system._packets[trail.packet_id] = trail
+		var occupancy_before = sim.packet_system.get_edge_occupancy(setup.trunk_id)
+		var progress_map := {
+			lead_before.get_packet_id(): lead_before.get_edge_progress(),
+			trail.packet_id: trail.edge_progress,
+		}
+		occupancy_before.insert_packet(trail.packet_id, progress_map)
+		_runner.assert_true(
+			lead_before.get_edge_progress() > trail.edge_progress,
+			"JS2 lead is ahead before split",
+		)
+		var split = _split_branch(
+			sim,
+			setup.trunk_id,
+			setup.split_cell,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var lead_after = sim.packet_system.get_packet_for_request(req_lead)
+		var trail_after = sim.packet_system.get_packet(trail.packet_id)
+		_runner.assert_not_null(lead_after, "JS2 lead survives")
+		_runner.assert_not_null(trail_after, "JS2 trailer survives")
+		var continuation_id: int = split.result.topology_change.get_primary_split().continuation_edge_id
+		_runner.assert_eq(lead_after.get_current_edge_id(), continuation_id, "JS2 lead on continuation")
+		_runner.assert_eq(trail_after.get_current_edge_id(), continuation_id, "JS2 trailer on continuation")
+		_runner.assert_true(
+			lead_after.get_edge_progress() > trail_after.get_edge_progress(),
+			"JS2 order preserved after split",
+		)
+		var occupancy = sim.packet_system.get_edge_occupancy(continuation_id)
+		_runner.assert_not_null(occupancy, "JS2 continuation occupancy")
+		_runner.assert_eq(occupancy.packet_ids.size(), 2, "JS2 both packets occupy continuation")
+		_runner.assert_eq(int(occupancy.packet_ids[0]), trail_after.get_packet_id(), "JS2 occupancy rear first")
+		_runner.assert_eq(int(occupancy.packet_ids[1]), lead_after.get_packet_id(), "JS2 occupancy lead last")
+	)
+
+	_runner.run_case("wire_to_wire_split_keeps_packet_then_delete_destroys", func() -> void:
+		var sim = _harness()
+		var gen = sim.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
+		var sink_a = sim.graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(6, 0, 0))
+		var sink_c = sim.graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(3, 3, 0))
+		var trunk_id := _add_edge(
+			sim.graph,
+			gen.node_id,
+			sink_a.node_id,
+			[
+				Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0),
+				Vector3i(3, 0, 0), Vector3i(4, 0, 0), Vector3i(5, 0, 0), Vector3i(6, 0, 0),
+			],
+		)
+		var spur_id := _add_edge(
+			sim.graph,
+			gen.node_id,
+			sink_c.node_id,
+			[
+				Vector3i(0, 0, 0), Vector3i(0, 1, 0), Vector3i(0, 2, 0), Vector3i(0, 3, 0),
+				Vector3i(1, 3, 0), Vector3i(2, 3, 0), Vector3i(3, 3, 0),
+			],
+		)
+		sim.generators.register_generator(gen.node_id, EnergyTier.all_tiers(), true, 1)
+		sim.generator_system.on_generator_registered(gen.node_id, 1)
+		var req_a := _reserve(sim, sink_a.node_id, 1)
+		_release_packet(sim, req_a)
+		while true:
+			_tick_one_packet_step(sim)
+			var pkt = sim.packet_system.get_packet_for_request(req_a)
+			_runner.assert_not_null(pkt, "JS3 packet exists while advancing")
+			if pkt.get_current_edge_id() == trunk_id and pkt.get_edge_progress() > 3.2:
+				break
+		var packet_id: int = sim.packet_system.get_packet_for_request(req_a).get_packet_id()
+		var connect_path := _path([
+			Vector3i(2, 3, 0),
+			Vector3i(2, 2, 0),
+			Vector3i(2, 1, 0),
+			Vector3i(3, 1, 0),
+			Vector3i(3, 0, 0),
+		])
+		var connect_result = sim.graph.connect_wire_interiors(
+			spur_id,
+			Vector3i(2, 3, 0),
+			trunk_id,
+			Vector3i(3, 0, 0),
+			connect_path,
+		)
+		_runner.assert_true(connect_result.ok, "JS3 wire-to-wire commit ok")
+		_runner.assert_not_null(connect_result.topology_change, "JS3 topology change recorded")
+		_runner.assert_true(_apply_topology_change(sim, connect_result), "JS3 wire-to-wire migration applied")
+		var after = sim.packet_system.get_packet_for_request(req_a)
+		_runner.assert_not_null(after, "JS3 packet survives wire-to-wire junction")
+		_runner.assert_eq(after.get_packet_id(), packet_id, "JS3 packet id preserved")
+		_runner.assert_eq(
+			sim.sinks.get_request(req_a).state,
+			DemandRequestState.State.IN_TRANSIT,
+			"JS3 still in transit",
+		)
+		var live_edge: int = after.get_current_edge_id()
+		_runner.assert_true(sim.graph.has_edge(live_edge), "JS3 remapped onto a live edge")
+		sim.graph.remove_edge(live_edge)
+		_apply_topology_change(sim, null)
+		_tick_no_packets(sim, 0.5)
+		_runner.assert_null(sim.packet_system.get_packet_for_request(req_a), "JS3 genuine delete destroys packet")
+		_runner.assert_eq(
+			sim.sinks.get_request(req_a).state,
+			DemandRequestState.State.UNASSIGNED,
+			"JS3 genuine delete invalidates route",
+		)
+	)
+
+
+func _run_junction_insertion_cases() -> void:
+	_runner.run_case("junction_keeps_packet_before_split", func() -> void:
+		var sim = _harness()
+		var setup = _build_trunk(sim)
+		var req := _reserve(sim, setup.sink_a.node_id, 1)
+		_release_packet(sim, req)
+		var preview = sim.graph.validate_split_and_add_edge(
+			setup.trunk_id,
+			setup.split_cell,
+			GridGraph.SplitDirection.BRANCH_OUT,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var split_progress: float = preview.topology_change.get_primary_split().split_progress
+		var before = sim.packet_system.get_packet_for_request(req)
+		before.edge_progress = maxf(0.4, split_progress - 0.8)
+		var occupancy = sim.packet_system.get_edge_occupancy(setup.trunk_id)
+		occupancy.resort({before.get_packet_id(): before.edge_progress})
+		var progress_before: float = before.get_edge_progress()
+		var packet_id: int = before.get_packet_id()
+		var split = _split_branch(
+			sim,
+			setup.trunk_id,
+			setup.split_cell,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var after = sim.packet_system.get_packet_for_request(req)
+		_runner.assert_not_null(after, "JI-A packet survives")
+		_runner.assert_eq(after.get_packet_id(), packet_id, "JI-A packet id preserved")
+		var migration = split.result.topology_change.get_primary_split()
+		_runner.assert_eq(after.get_current_edge_id(), migration.original_edge_id, "JI-A stays on A->J")
+		_runner.assert_true(
+			absf(after.get_edge_progress() - progress_before) < 0.001,
+			"JI-A progress preserved",
+		)
+		var route = sim.dispatcher.get_route_for_request(req)
+		_runner.assert_eq(route.get_edge_ids()[0], migration.original_edge_id, "JI-A route first hop A->J")
+		_runner.assert_eq(route.get_edge_ids()[1], migration.continuation_edge_id, "JI-A route second hop J->B")
+		_runner.assert_eq(after.get_route_edge_index(), 0, "JI-A index is first replacement")
+	)
+
+	_runner.run_case("junction_keeps_packet_after_split", func() -> void:
+		var sim = _harness()
+		var setup = _build_trunk(sim)
+		var req := _reserve(sim, setup.sink_a.node_id, 1)
+		_release_packet(sim, req)
+		var preview = sim.graph.validate_split_and_add_edge(
+			setup.trunk_id,
+			setup.split_cell,
+			GridGraph.SplitDirection.BRANCH_OUT,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var split_progress: float = preview.topology_change.get_primary_split().split_progress
+		var before = sim.packet_system.get_packet_for_request(req)
+		before.edge_progress = split_progress + 0.8
+		var occupancy = sim.packet_system.get_edge_occupancy(setup.trunk_id)
+		occupancy.resort({before.get_packet_id(): before.edge_progress})
+		var progress_before: float = before.get_edge_progress()
+		var packet_id: int = before.get_packet_id()
+		var split = _split_branch(
+			sim,
+			setup.trunk_id,
+			setup.split_cell,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var after = sim.packet_system.get_packet_for_request(req)
+		var migration = split.result.topology_change.get_primary_split()
+		_runner.assert_not_null(after, "JI-B packet survives")
+		_runner.assert_eq(after.get_packet_id(), packet_id, "JI-B packet id preserved")
+		_runner.assert_eq(after.get_current_edge_id(), migration.continuation_edge_id, "JI-B remaps to J->B")
+		_runner.assert_true(
+			absf(after.get_edge_progress() - (progress_before - split_progress)) < 0.001,
+			"JI-B local progress is D-S",
+		)
+		var route = sim.dispatcher.get_route_for_request(req)
+		_runner.assert_eq(after.get_route_edge_index(), 1, "JI-B index is second replacement")
+		_runner.assert_eq(route.get_edge_ids()[1], migration.continuation_edge_id, "JI-B route has J->B")
+	)
+
+	_runner.run_case("junction_packet_exactly_at_split_survives", func() -> void:
+		var sim = _harness()
+		var setup = _build_trunk(sim)
+		var req := _reserve(sim, setup.sink_a.node_id, 1)
+		_release_packet(sim, req)
+		var preview = sim.graph.validate_split_and_add_edge(
+			setup.trunk_id,
+			setup.split_cell,
+			GridGraph.SplitDirection.BRANCH_OUT,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var split_progress: float = preview.topology_change.get_primary_split().split_progress
+		var packet = sim.packet_system.get_packet_for_request(req)
+		packet.edge_progress = split_progress
+		var occupancy = sim.packet_system.get_edge_occupancy(setup.trunk_id)
+		occupancy.resort({packet.get_packet_id(): split_progress})
+		var split = _split_branch(
+			sim,
+			setup.trunk_id,
+			setup.split_cell,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var after = sim.packet_system.get_packet_for_request(req)
+		var migration = split.result.topology_change.get_primary_split()
+		_runner.assert_not_null(after, "JI-C packet survives exact split")
+		_runner.assert_eq(after.get_current_edge_id(), migration.continuation_edge_id, "JI-C occupies J->B at 0")
+		_runner.assert_true(after.get_edge_progress() < 0.001, "JI-C progress is 0 on continuation")
+		var orig_occ = sim.packet_system.get_edge_occupancy(migration.original_edge_id)
+		var cont_occ = sim.packet_system.get_edge_occupancy(migration.continuation_edge_id)
+		_runner.assert_true(
+			orig_occ == null or not (after.get_packet_id() in orig_occ.packet_ids),
+			"JI-C not duplicated on A->J",
+		)
+		_runner.assert_true(
+			cont_occ != null and after.get_packet_id() in cont_occ.packet_ids,
+			"JI-C occupies continuation once",
+		)
+	)
+
+	_runner.run_case("junction_splits_multiple_packets_both_sides", func() -> void:
+		var sim = _harness()
+		var setup = _build_trunk(sim)
+		var req := _reserve(sim, setup.sink_a.node_id, 1)
+		_release_packet(sim, req)
+		var preview = sim.graph.validate_split_and_add_edge(
+			setup.trunk_id,
+			setup.split_cell,
+			GridGraph.SplitDirection.BRANCH_OUT,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var split_progress: float = preview.topology_change.get_primary_split().split_progress
+		var lead = sim.packet_system.get_packet_for_request(req)
+		lead.edge_progress = split_progress + 0.8
+		var PacketRecordScript = load("res://scripts/sim/packet/packet_record.gd")
+		var PacketStateScript = load("res://scripts/sim/packet/packet_state.gd")
+		var rear = PacketRecordScript.new()
+		rear.packet_id = 91001
+		rear.request_id = -1
+		rear.route_id = lead.get_route_id()
+		rear.generator_node_id = lead.get_generator_node_id()
+		rear.sink_node_id = lead.get_sink_node_id()
+		rear.energy_tier = lead.get_energy_tier()
+		rear.route_edge_index = lead.get_route_edge_index()
+		rear.edge_progress = split_progress - 0.8
+		rear.state = PacketStateScript.State.MOVING
+		rear.current_edge_id = setup.trunk_id
+		sim.packet_system._packets[rear.packet_id] = rear
+		var occupancy = sim.packet_system.get_edge_occupancy(setup.trunk_id)
+		occupancy.resort({
+			lead.get_packet_id(): lead.get_edge_progress(),
+			rear.packet_id: rear.edge_progress,
+		})
+		if rear.packet_id not in occupancy.packet_ids:
+			occupancy.insert_packet(rear.packet_id, {
+				lead.get_packet_id(): lead.get_edge_progress(),
+				rear.packet_id: rear.edge_progress,
+			})
+		var split = _split_branch(
+			sim,
+			setup.trunk_id,
+			setup.split_cell,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var migration = split.result.topology_change.get_primary_split()
+		var lead_after = sim.packet_system.get_packet_for_request(req)
+		var rear_after = sim.packet_system.get_packet(rear.packet_id)
+		_runner.assert_not_null(lead_after, "JI-D lead survives")
+		_runner.assert_not_null(rear_after, "JI-D rear survives")
+		_runner.assert_eq(rear_after.get_current_edge_id(), migration.original_edge_id, "JI-D rear on A->J")
+		_runner.assert_eq(lead_after.get_current_edge_id(), migration.continuation_edge_id, "JI-D lead on J->B")
+		var orig_occ = sim.packet_system.get_edge_occupancy(migration.original_edge_id)
+		var cont_occ = sim.packet_system.get_edge_occupancy(migration.continuation_edge_id)
+		_runner.assert_eq(orig_occ.packet_ids.size(), 1, "JI-D one packet on A->J")
+		_runner.assert_eq(int(orig_occ.packet_ids[0]), rear.packet_id, "JI-D rear occupies A->J")
+		_runner.assert_eq(cont_occ.packet_ids.size(), 1, "JI-D one packet on J->B")
+		_runner.assert_eq(int(cont_occ.packet_ids[0]), lead_after.get_packet_id(), "JI-D lead occupies J->B")
+	)
+
+	_runner.run_case("junction_rewrites_future_route_edge", func() -> void:
+		var sim = _harness()
+		var gen = sim.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
+		var mid = sim.graph.add_node(GraphNodeKind.Kind.JUNCTION, Vector3i(3, 0, 0))
+		var sink_a = sim.graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(7, 0, 0))
+		var sink_b = sim.graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(5, 2, 0))
+		var first_id := _add_edge(sim.graph, gen.node_id, mid.node_id, [
+			Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(2, 0, 0), Vector3i(3, 0, 0),
+		])
+		var second_id := _add_edge(sim.graph, mid.node_id, sink_a.node_id, [
+			Vector3i(3, 0, 0), Vector3i(4, 0, 0), Vector3i(5, 0, 0), Vector3i(6, 0, 0), Vector3i(7, 0, 0),
+		])
+		sim.generators.register_generator(gen.node_id, EnergyTier.all_tiers(), true, 1)
+		sim.generator_system.on_generator_registered(gen.node_id, 1)
+		var req := _reserve(sim, sink_a.node_id, 1)
+		_release_packet(sim, req)
+		var packet = sim.packet_system.get_packet_for_request(req)
+		_runner.assert_eq(packet.get_current_edge_id(), first_id, "JI-E starts on first hop")
+		var branch_path := _path([Vector3i(5, 0, 0), Vector3i(5, 1, 0), Vector3i(5, 2, 0)])
+		var split = _split_branch(sim, second_id, Vector3i(5, 0, 0), sink_b.node_id, branch_path)
+		var after = sim.packet_system.get_packet_for_request(req)
+		_runner.assert_not_null(after, "JI-E packet survives future-edge split")
+		_runner.assert_eq(after.get_current_edge_id(), first_id, "JI-E stays on current hop")
+		var migration = split.result.topology_change.get_primary_split()
+		var route = sim.dispatcher.get_route_for_request(req)
+		var edges: Array = route.get_edge_ids()
+		_runner.assert_eq(int(edges[0]), first_id, "JI-E first hop unchanged")
+		_runner.assert_eq(int(edges[1]), migration.original_edge_id, "JI-E future hop is A->J")
+		_runner.assert_eq(int(edges[2]), migration.continuation_edge_id, "JI-E future hop includes J->B")
+		_runner.assert_eq(after.get_route_edge_index(), 0, "JI-E index stays on current edge")
+		for _i in range(1600):
+			_tick_one_packet_step(sim)
+			if sim.sinks.get_request(req).state == DemandRequestState.State.DELIVERED:
+				break
+		_runner.assert_eq(
+			sim.sinks.get_request(req).state,
+			DemandRequestState.State.DELIVERED,
+			"JI-E later traverses rewritten hop",
+		)
+	)
+
+	_runner.run_case("junction_off_occupancy_route_rewritten_not_inserted", func() -> void:
+		var sim = _harness()
+		var setup = _build_trunk(sim)
+		var req := _reserve(sim, setup.sink_a.node_id, 1)
+		_release_packet(sim, req)
+		var live = sim.packet_system.get_packet_for_request(req)
+		var PacketStateScript = load("res://scripts/sim/packet/packet_state.gd")
+		live.state = PacketStateScript.State.WAITING_AT_TRANSFORMER
+		live.transformer_node_id = 99
+		var occupancy = sim.packet_system.get_edge_occupancy(setup.trunk_id)
+		if occupancy != null:
+			occupancy.remove_packet(live.get_packet_id())
+		var stale_edge: int = live.get_current_edge_id()
+		var split = _split_branch(
+			sim,
+			setup.trunk_id,
+			setup.split_cell,
+			setup.sink_b.node_id,
+			setup.branch_path,
+		)
+		var after = sim.packet_system.get_packet_for_request(req)
+		_runner.assert_not_null(after, "JI-F off-occupancy packet survives")
+		_runner.assert_eq(after.state, PacketStateScript.State.WAITING_AT_TRANSFORMER, "JI-F stays off occupancy")
+		var migration = split.result.topology_change.get_primary_split()
+		var orig_occ = sim.packet_system.get_edge_occupancy(migration.original_edge_id)
+		var cont_occ = sim.packet_system.get_edge_occupancy(migration.continuation_edge_id)
+		_runner.assert_true(
+			orig_occ == null or not (after.get_packet_id() in orig_occ.packet_ids),
+			"JI-F not placed on A->J occupancy",
+		)
+		_runner.assert_true(
+			cont_occ == null or not (after.get_packet_id() in cont_occ.packet_ids),
+			"JI-F not placed on J->B occupancy",
+		)
+		var route = sim.dispatcher.get_route_for_request(req)
+		_runner.assert_eq(route.get_edge_ids()[0], migration.original_edge_id, "JI-F route rewritten A->J")
+		_runner.assert_eq(route.get_edge_ids()[1], migration.continuation_edge_id, "JI-F route rewritten J->B")
+		_runner.assert_eq(after.get_current_edge_id(), stale_edge, "JI-F current edge not forced onto occupancy")
+	)
+

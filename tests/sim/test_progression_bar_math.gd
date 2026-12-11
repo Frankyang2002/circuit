@@ -4,7 +4,7 @@ const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 
 var _runner: TestSuiteRunner
 var ProgressionBarMath
-var ProgressionDefaults
+var RewardProgressionConfig
 var ProgressionValidator
 
 
@@ -28,7 +28,7 @@ func _load_scripts() -> void:
 	var root_dir := ProjectSettings.globalize_path("res://")
 	var prog_dir := root_dir.path_join("scripts/progression/")
 	ProgressionBarMath = load(prog_dir.path_join("progression_bar_math.gd"))
-	ProgressionDefaults = load(prog_dir.path_join("progression_defaults.gd"))
+	RewardProgressionConfig = load(prog_dir.path_join("reward_progression_config.gd"))
 	ProgressionValidator = load(prog_dir.path_join("progression_validator.gd"))
 
 
@@ -47,7 +47,7 @@ func _run_bar_math_tests() -> void:
 		_runner.assert_true(x_final >= 0.0, "BM5 final tick non-negative")
 		_runner.assert_true(x_final <= bar_width - tick_width, "BM6 final tick inside bar")
 
-		var library = ProgressionDefaults.build_default_library()
+		var library = RewardProgressionConfig.build_library()
 		var cycle = library.cycles[0]
 		var previous_x: float = -1.0
 		for milestone in cycle.milestones:

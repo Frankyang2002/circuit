@@ -1,11 +1,19 @@
 extends RefCounted
 class_name WirePathGeometry
 
-const SHEATH_WIDTH: float = 28.0
-const CORE_WIDTH: float = 20.0
-const JOINT_RADIUS: float = 12.0
-const JOINT_STROKE_WIDTH: float = 4.0
-const JOINT_POINTS: int = 32
+const SHEATH_WIDTH: float = 18.0
+const CORE_WIDTH: float = 10.0
+## Legacy uniform multiplier (core still uses this).
+const POWER_LINE_WIDTH_MULT: float = 0.45
+## Outer border slightly thicker than the old uniform power-line scale.
+const POWER_LINE_SHEATH_WIDTH_MULT: float = 0.58
+const POWER_LINE_SHEATH_WIDTH: float = SHEATH_WIDTH * POWER_LINE_SHEATH_WIDTH_MULT
+const POWER_LINE_CORE_WIDTH: float = CORE_WIDTH * POWER_LINE_WIDTH_MULT
+## Small centre fill matching cable core width at corners / T / cross junctions.
+const JOINT_RADIUS: float = CORE_WIDTH * 0.5
+const JOINT_STROKE_WIDTH: float = 1.5
+const JOINT_POINTS: int = 16
+const HIGHLIGHT_WIDTH: float = 1.5
 
 
 static func build_ordered_path(

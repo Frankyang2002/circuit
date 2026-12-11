@@ -2,6 +2,7 @@ extends RefCounted
 class_name DemandLog
 
 const SinkEnergyTier = preload("../sink/sink_energy_tier.gd")
+const BugReportLogger = preload("../../debug/bug_report_logger.gd")
 
 
 static func demand_created(
@@ -32,3 +33,7 @@ static func demand_delivered(request_id: int, sink_node_id: int, powered_for: fl
 
 static func sink_failed(sink_node_id: int, request_id: int) -> void:
 	print("[SinkFailed] sink=%d request=%d" % [sink_node_id, request_id])
+	BugReportLogger.record_event(
+		"SinkFailed",
+		"sink=%d request=%d" % [sink_node_id, request_id],
+	)

@@ -2,6 +2,7 @@ extends RefCounted
 class_name UpgradeRegistry
 
 const UpgradeDefinition = preload("upgrade_definition.gd")
+const UpgradeDisplayText = preload("upgrade_display_text.gd")
 const RewardType = preload("../progression/reward_type.gd")
 const UpgradeType = preload("upgrade_type.gd")
 const EnergyTier = preload("../sim/energy/energy_tier.gd")
@@ -17,7 +18,12 @@ func load_definitions(definitions: Array) -> void:
 
 
 func get_definition(upgrade_id: String):
-	return _definitions.get(upgrade_id)
+	var def = _definitions.get(upgrade_id)
+	if def != null:
+		return def
+	if upgrade_id.begins_with("major_zone_t"):
+		return _definitions.get("minor_zone_t%s" % upgrade_id.trim_prefix("major_zone_t"))
+	return null
 
 
 func get_all_ids() -> Array:
@@ -34,18 +40,27 @@ func get_ids_for_reward_type(reward_type: int) -> Array:
 	return ids
 
 
-func get_display(upgrade_id: String) -> Dictionary:
+func get_display(upgrade_id: String, display_context = null) -> Dictionary:
 	var def = get_definition(upgrade_id)
 	if def == null:
 		return {}
-	return {
-		"upgrade_id": def.upgrade_id,
-		"display_name": def.display_name,
-		"description": def.description,
-		"reward_type": def.reward_type,
-		"tier": def.tier,
-		"effect_type": def.effect_type,
-		"target_scope": def.target_scope,
-		"max_level": def.max_level,
-		"repeatable": def.repeatable,
-	}
+	var balance = null
+	var state = null
+	var modifiers = null
+	var inventory = null
+	if display_context != null:
+		if display_context is Dictionary:
+			balance = display_context.get("balance")
+			state = display_context.get("state")
+			modifiers = display_context.get("modifiers")
+			inventory = display_context.get("inventory")
+		else:
+			if "balance" in display_context:
+				balance = display_context.balance
+			if "state" in display_context:
+				state = display_context.state
+			if "modifiers" in display_context:
+				modifiers = display_context.modifiers
+			if "inventory" in display_context:
+				inventory = display_context.inventory
+	return UpgradeDisplayText.get_display(def, balance, state, modifiers, inventory)

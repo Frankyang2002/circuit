@@ -1,7 +1,7 @@
 extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
-const FIXED_STEP: float = 1.0 / 60.0
+const SimTestFactory = preload("res://tests/sim/sim_test_factory.gd")
 
 var _runner: TestSuiteRunner
 
@@ -62,30 +62,7 @@ func _load_scripts() -> void:
 
 
 func _harness(queue_capacity: int = 3, slot_count: int = 1, buffer_capacity: int = 1):
-	var graph = GridGraph.new()
-	var generators = GeneratorRegistry.new()
-	var sinks = SinkSystem.new()
-	var transformers = TransformerRegistry.new()
-	var sim = {
-		"graph": graph,
-		"generators": generators,
-		"sinks": sinks,
-		"transformers": transformers,
-		"binding": null,
-		"placement": null,
-	}
-	var generator_system = GeneratorSystem.new()
-	generator_system.configure(sim)
-	sim["generator_system"] = generator_system
-	var transformer_system = TransformerSystem.new()
-	transformer_system.configure(sim)
-	sim["transformer_system"] = transformer_system
-	var dispatcher = DemandDispatcher.new()
-	dispatcher.configure(sim)
-	sim["dispatcher"] = dispatcher
-	var packet_system = PacketSystem.new()
-	packet_system.configure(sim)
-	sim["packet_system"] = packet_system
+	var sim = SimTestFactory.make_packet_sim(true)
 	sim["_queue_capacity"] = queue_capacity
 	sim["_slot_count"] = slot_count
 	sim["_buffer_capacity"] = buffer_capacity
@@ -93,14 +70,11 @@ func _harness(queue_capacity: int = 3, slot_count: int = 1, buffer_capacity: int
 
 
 func _path(cells: Array) -> Array[Vector3i]:
-	var out: Array[Vector3i] = []
-	for cell in cells:
-		out.append(cell)
-	return out
+	return SimTestFactory.typed_path(cells)
 
 
 func _add_edge(graph, from_id: int, to_id: int, cells: Array) -> int:
-	return graph.add_edge(from_id, to_id, _path(cells)).edge_id
+	return SimTestFactory.add_edge(graph, from_id, to_id, cells)
 
 
 func _build_xfmr_line(sim) -> Dictionary:
@@ -124,13 +98,11 @@ func _build_xfmr_line(sim) -> Dictionary:
 
 
 func _make_request(sim, sink_id: int, tier: int = 2) -> int:
-	sim.sinks.register_sink(sink_id, tier, 0.1)
-	sim.sinks.advance(0.2)
-	return sim.sinks.get_active_request_id(sink_id)
+	return SimTestFactory.make_request(sim, sink_id, tier)
 
 
 func _dispatch(sim) -> void:
-	sim.dispatcher.advance(sim.dispatcher.dispatch_interval)
+	SimTestFactory.dispatch(sim)
 
 
 func _tick(sim, seconds: float) -> void:
@@ -158,12 +130,12 @@ func _release_at_transformer(sim, request_id: int) -> int:
 	_produce_ready(sim, request_id)
 	var packet = sim.packet_system.get_packet_for_request(request_id)
 	if packet == null:
-		_tick(sim, FIXED_STEP)
+		_tick(sim, SimTestFactory.packet_fixed_step())
 		packet = sim.packet_system.get_packet_for_request(request_id)
 	if packet == null:
 		return -1
 	while packet.state == PacketState.State.MOVING:
-		_tick(sim, FIXED_STEP)
+		_tick(sim, SimTestFactory.packet_fixed_step())
 		packet = sim.packet_system.get_packet(packet.packet_id)
 		if packet == null:
 			return -1
@@ -187,7 +159,7 @@ func _run_system_tests() -> void:
 		for req_index in range(3):
 			var req_id := _reserve(full, nf.sink.node_id, 2)
 			_produce_ready(full, req_id)
-			_tick(full, FIXED_STEP)
+			_tick(full, SimTestFactory.packet_fixed_step())
 			_release_at_transformer(full, req_id)
 		var metrics = full.transformer_system.get_transformer_metrics(nf.tx.node_id)
 		_runner.assert_true(
@@ -206,9 +178,9 @@ func _run_system_tests() -> void:
 		_dispatch(edf)
 		var qstate = edf.transformer_system.get_queue_state(ne.tx.node_id)
 		_produce_ready(edf, early)
-		_tick(edf, FIXED_STEP)
+		_tick(edf, SimTestFactory.packet_fixed_step())
 		_produce_ready(edf, late)
-		_tick(edf, FIXED_STEP)
+		_tick(edf, SimTestFactory.packet_fixed_step())
 		_release_at_transformer(edf, early)
 		_release_at_transformer(edf, late)
 		qstate = edf.transformer_system.get_queue_state(ne.tx.node_id)

@@ -4,6 +4,8 @@ class_name RouteScorer
 const ProductionTimingConfig = preload("../generator/production_timing_config.gd")
 const QueueCostEstimator = preload("../generator/queue_cost_estimator.gd")
 const PacketMovementConfig = preload("../packet/packet_movement_config.gd")
+const PowerLineTimingConfig = preload("../power_line_timing_config.gd")
+const PathInterpolator = preload("../packet/path_interpolator.gd")
 
 
 static func production_time_estimate(
@@ -28,9 +30,21 @@ static func edge_travel_time(
 	tier: int,
 	edge_id: int = -1,
 	modifiers = null,
+	wire_type: int = 0,
 ) -> float:
 	if modifiers != null:
 		return modifiers.get_edge_travel_time(path, tier, edge_id)
+	if PathInterpolator.is_power_line_wire_type(wire_type):
+		var processing: float = PowerLineTimingConfig.total_processing_time_for_tier(tier)
+		var length: float = PathInterpolator.edge_length_cells(path, wire_type)
+		if length < 0.0:
+			return INF
+		var speed: float = PacketMovementConfig.apply_power_line_travel_speed(
+			PacketMovementConfig.speed_cells_per_second(tier)
+		)
+		if speed <= 0.0:
+			return INF
+		return processing + (length / speed)
 	var distance: int = edge_distance_cells(path)
 	if distance < 0:
 		return INF
@@ -51,7 +65,13 @@ static func total_wire_travel_time(
 		var edge = graph.get_edge(edge_id)
 		if edge == null:
 			return INF
-		total += edge_travel_time(edge.get_grid_path(), tier, edge_id, modifiers)
+		total += edge_travel_time(
+			edge.get_grid_path(),
+			tier,
+			edge_id,
+			modifiers,
+			int(edge.get_wire_type()) if edge.has_method("get_wire_type") else 0,
+		)
 	return total
 
 

@@ -4,7 +4,7 @@
 
 ## Fresh Run vs Restart
 
-Both use **`RunDirector._execute_reset_and_start`**. Differences:
+Both use **`RunDirector._reset_and_start_run`**. Differences:
 
 | Aspect | `start_new_run` | `restart_run` |
 |--------|-----------------|---------------|
@@ -16,13 +16,13 @@ Both use **`RunDirector._execute_reset_and_start`**. Differences:
 
 ## Subsystem Reset Order
 
-Exact order in **`RunDirector._execute_reset_and_start`**:
+Exact order in **`RunDirector._reset_and_start_run`**:
 
 ```text
 1. spawn_paused = true, run_state = PRE_RUN
 2. _block_run_input / _cancel_placement_modes
 3. _disconnect_run_signals
-4. _clear_run_entities → GridManager.clear_infrastructure(sim)
+4. _prepare_run_visual_reset → LevelSimulation.clear_all_runtime_objects
 5. _reset_subsystems:
      packet_system → dispatcher → generator_system → transformer_system
      → sinks → generators.clear → transformers.clear
@@ -133,7 +133,7 @@ Spawn tier/cell uses same RNG; reward candidate generation uses separate determi
 ```mermaid
 stateDiagram-v2
     [*] --> PRE_RUN: scene load / reset start
-    PRE_RUN --> RUNNING: _execute_reset_and_start complete
+    PRE_RUN --> RUNNING: _reset_and_start_run complete
     RUNNING --> PAUSED: player_pause
     PAUSED --> RUNNING: player_resume
     RUNNING --> REWARD_SELECT: reward_ready

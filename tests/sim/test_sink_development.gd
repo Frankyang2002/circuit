@@ -88,7 +88,7 @@ func _run_development_tests() -> void:
 
 
 func _run_sink_state_tests() -> void:
-	_runner.run_case("starting_sink_demands_on_run_start", func() -> void:
+	_runner.run_case("legacy_immediate_demand_hook", func() -> void:
 		var sinks = SinkSystem.new()
 		sinks.register_sink(1, 1, 15.0, {"start_demanding_on_run_start": true})
 		var runtime = sinks.get_runtime_state(1)
@@ -132,9 +132,9 @@ func _run_sink_state_tests() -> void:
 		sinks.advance(5.0)
 		var runtime = sinks.get_runtime_state(4)
 		_runner.assert_eq(int(runtime.state), int(SinkState.State.SPAWN_ANIMATING), "SSU4 still animating")
-		sinks.activate_sink_after_spawn(4, 2.0)
+		sinks.activate_sink_after_spawn(4, 25.0)
 		runtime = sinks.get_runtime_state(4)
-		_runner.assert_eq(int(runtime.state), int(SinkState.State.REQUESTING), "SSU4 demanding after animation")
+		_runner.assert_eq(int(runtime.state), int(SinkState.State.REQUESTING), "SSU4 requesting after animation")
 		_runner.assert_true(runtime.active_request_id > 0, "SSU4 request created")
 		_runner.assert_true(runtime.spawn_animation_complete, "SSU4 animation complete flag")
 	)

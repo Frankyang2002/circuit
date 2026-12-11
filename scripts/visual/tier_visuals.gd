@@ -1,6 +1,8 @@
 extends RefCounted
 class_name TierVisuals
 
+const GlobalColoursScript = preload("../../autoloader/GlobalColours.gd")
+
 const GENERATOR_PATHS: Dictionary = {
 	1: "place/gen/placecircgen.png",
 	2: "place/gen/placetrigen.png",
@@ -34,11 +36,11 @@ const SINK_COLOUR_FOLDERS: Dictionary = {
 }
 
 const PACKET_PATHS: Dictionary = {
-	1: "place/power/circlepower.png",
-	2: "place/power/trianglepower.png",
-	3: "place/power/diamondpower.png",
-	4: "place/power/pentagonpower.png",
-	5: "place/power/hexagonpower.png",
+	1: "place/power/circpow.png",
+	2: "place/power/tripow.png",
+	3: "place/power/diapow.png",
+	4: "place/power/pentpow.png",
+	5: "place/power/hexpow.png",
 }
 
 const UP_TRANSFORMER_PATH := "place/infra/placeuptrans.png"
@@ -47,6 +49,8 @@ const DOWN_TRANSFORMER_PATH := "place/infra/placedowntrans.png"
 const DEFAULT_CELL_PIXELS: float = 64.0
 const BUILDING_TARGET_PIXELS: float = 56.0
 const PACKET_TARGET_PIXELS: float = 40.0
+## Menu icons scale to the opaque shape bounds so every tier reads the same size.
+const MENU_PACKET_CONTENT_TARGET_PIXELS: float = 144.0
 const TRANSFORMER_TARGET_PIXELS: float = 56.0
 
 
@@ -69,11 +73,11 @@ static func packet_texture(tier: int) -> Texture2D:
 
 
 static func get_light_colour(tier: int) -> Color:
-	return GlobalColours.tier_highlight(tier)
+	return GlobalColoursScript.tier_highlight(tier)
 
 
 static func get_dark_colour(tier: int) -> Color:
-	return GlobalColours.tier_outline(tier)
+	return GlobalColoursScript.tier_outline(tier)
 
 
 static func get_packet_texture(tier: int) -> Texture2D:
@@ -91,14 +95,30 @@ static func fit_sprite_to_cell(
 ) -> void:
 	if sprite == null or sprite.texture == null:
 		return
-	var tex_size: Vector2 = sprite.texture.get_size()
-	if tex_size.x <= 0.0 or tex_size.y <= 0.0:
-		return
-	var max_dim: float = maxf(tex_size.x, tex_size.y)
+	var max_dim: float = maxf(sprite.texture.get_size().x, sprite.texture.get_size().y)
 	if max_dim <= 0.0:
 		return
-	var scale_factor: float = target_pixels / max_dim
-	sprite.scale = Vector2(scale_factor, scale_factor)
+	sprite.scale = Vector2.ONE * (target_pixels / max_dim)
+
+
+static func fit_sprite_to_content(
+	sprite: Sprite2D,
+	target_pixels: float = BUILDING_TARGET_PIXELS,
+) -> void:
+	if sprite == null or sprite.texture == null:
+		return
+	var content_max: float = _texture_content_max_dimension(sprite.texture)
+	if content_max <= 0.0:
+		fit_sprite_to_cell(sprite, target_pixels)
+		return
+	sprite.scale = Vector2.ONE * (target_pixels / content_max)
+
+
+static func apply_menu_packet_sprite(sprite: Sprite2D, tier: int) -> void:
+	if sprite == null:
+		return
+	sprite.texture = packet_texture(tier)
+	fit_sprite_to_content(sprite, MENU_PACKET_CONTENT_TARGET_PIXELS)
 
 
 static func apply_generator_sprite(sprite: Sprite2D, tier: int) -> void:
@@ -119,7 +139,7 @@ static func apply_packet_sprite(sprite: Sprite2D, tier: int) -> void:
 	if sprite == null:
 		return
 	sprite.texture = packet_texture(tier)
-	fit_sprite_to_cell(sprite, PACKET_TARGET_PIXELS)
+	fit_sprite_to_content(sprite, PACKET_TARGET_PIXELS)
 
 
 static func apply_transformer_sprite(sprite: Sprite2D, is_upward: bool) -> void:
@@ -127,6 +147,18 @@ static func apply_transformer_sprite(sprite: Sprite2D, is_upward: bool) -> void:
 		return
 	sprite.texture = transformer_texture(is_upward)
 	fit_sprite_to_cell(sprite, TRANSFORMER_TARGET_PIXELS)
+
+
+static func _texture_content_max_dimension(texture: Texture2D) -> float:
+	if texture == null:
+		return 0.0
+	var image: Image = texture.get_image()
+	if image == null or image.is_empty():
+		return maxf(texture.get_size().x, texture.get_size().y)
+	var used_rect: Rect2i = image.get_used_rect()
+	if used_rect.size.x <= 0 or used_rect.size.y <= 0:
+		return maxf(texture.get_size().x, texture.get_size().y)
+	return maxf(float(used_rect.size.x), float(used_rect.size.y))
 
 
 static func _load_tier_texture(paths: Dictionary, tier: int) -> Texture2D:

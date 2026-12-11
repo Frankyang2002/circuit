@@ -3,6 +3,7 @@ class_name SinkDevelopmentPreview
 
 const VisualLayers = preload("../visual/visual_layers.gd")
 const TierVisuals = preload("../visual/tier_visuals.gd")
+const GlobalColoursScript = preload("../../autoloader/GlobalColours.gd")
 
 var tier: int = 1
 
@@ -30,6 +31,6 @@ func _refresh_visual() -> void:
 	if _sprite == null:
 		return
 	TierVisuals.apply_sink_sprite(_sprite, tier)
-	var tint := GlobalColours.tier_fill(tier)
+	var tint := GlobalColoursScript.tier_fill(tier)
 	tint.a = 0.55
 	_sprite.modulate = tint

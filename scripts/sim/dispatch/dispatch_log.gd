@@ -2,6 +2,7 @@ extends RefCounted
 class_name DispatchLog
 
 const EnergyTier = preload("../energy/energy_tier.gd")
+const BugReportLogger = preload("../../debug/bug_report_logger.gd")
 
 
 static func dispatch_reserved(
@@ -26,6 +27,10 @@ static func dispatch_no_route(
 	print(
 		"[DispatchNoRoute] request=%d sink=%d tier=%s reason=%s"
 		% [request_id, sink_node_id, EnergyTier.debug_name(tier), reason]
+	)
+	BugReportLogger.record_event(
+		"RoutingFailure",
+		"request=%d tier=%s reason=%s" % [request_id, EnergyTier.debug_name(tier), reason],
 	)
 
 

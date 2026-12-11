@@ -39,6 +39,8 @@ static func code_name(code: GraphOpResult.Code) -> String:
 			return "DUPLICATE_EDGE"
 		GraphOpResult.Code.INVALID_PATH:
 			return "INVALID_PATH"
+		GraphOpResult.Code.REVERSE_WIRE_OVERLAP:
+			return "REVERSE_WIRE_OVERLAP"
 		_:
 			return str(code)
 

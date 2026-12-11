@@ -6,13 +6,23 @@ var PowerSourceScene = preload("res://scenes/Entities/PowerSource/PowerSource.ts
 var PowerSinkScene = preload("res://scenes/Entities/PowerSink/PowerSink.tscn")
 var WireScene = preload("res://scenes/Entities/wire/wire.tscn")
 const JunctionMarkerScript = preload("res://scenes/Entities/junction/junction_marker.gd")
+const EdgeDirectConnectorScript = preload("res://scripts/sim/edge_direct_connector.gd")
+const PowerLineVisualScript = preload("res://scripts/sim/power_line_visual.gd")
 const VisualLayers = preload("../scripts/visual/visual_layers.gd")
 const TierVisuals = preload("../scripts/visual/tier_visuals.gd")
+const BugReportLogger = preload("../scripts/debug/bug_report_logger.gd")
+const MapRuntimeAccess = preload("../scripts/map/map_runtime_access.gd")
 
-@export var cell_size := Vector2(64, 64)
-@export var draw_range := Vector2i(11, 7)
+## Canonical field parameters. reset_to_default_state() restores these, and
+## _ready() starts from them, so "clean grid" has exactly one definition.
+const DEFAULT_CELL_SIZE := Vector2(64, 64)
+const DEFAULT_DRAW_RANGE := Vector2i(11, 7)
+const DEFAULT_EFFECTIVE_RADIUS := 32
+
+@export var cell_size := DEFAULT_CELL_SIZE
+@export var draw_range := DEFAULT_DRAW_RANGE
 var grid: Dictionary = {}
-var effective_radius = 32
+var effective_radius = DEFAULT_EFFECTIVE_RADIUS
 var _level_simulation = null
 
 signal field_expanded(new_draw_range: Vector2i)
@@ -42,15 +52,55 @@ func has_cell(cell: Vector3i) -> bool:
 
 
 func get_half_extents() -> Vector2i:
+	var map_runtime = MapRuntimeAccess.get_runtime()
+	if map_runtime != null and map_runtime.active:
+		return map_runtime.get_unlocked_half_extents()
 	return Vector2i(draw_range.x / 2, draw_range.y / 2)
+
+
+func get_playable_min_cell() -> Vector2i:
+	var map_runtime = MapRuntimeAccess.get_runtime()
+	if map_runtime != null and map_runtime.active:
+		return map_runtime.get_playable_min_cell()
+	var half := get_half_extents()
+	return Vector2i(-half.x, -half.y)
+
+
+func get_playable_max_cell() -> Vector2i:
+	var map_runtime = MapRuntimeAccess.get_runtime()
+	if map_runtime != null and map_runtime.active:
+		return map_runtime.get_playable_max_cell()
+	var half := get_half_extents()
+	return Vector2i(half.x, half.y)
+
+
+func get_maximum_half_extents() -> Vector2i:
+	return Vector2i(draw_range.x / 2, draw_range.y / 2)
+
+
+func is_cell_unlocked(cell: Vector3i) -> bool:
+	if cell.z != GameState.BASE:
+		return false
+	var map_runtime = MapRuntimeAccess.get_runtime()
+	if map_runtime != null and map_runtime.active:
+		return map_runtime.is_cell_unlocked(Vector2i(cell.x, cell.y)) and grid.has(cell)
+	var half := get_maximum_half_extents()
+	return (
+		cell.x >= -half.x
+		and cell.x <= half.x
+		and cell.y >= -half.y
+		and cell.y <= half.y
+		and grid.has(cell)
+	)
 
 
 func is_base_cell_in_bounds(cell: Vector3i) -> bool:
 	if cell.z != GameState.BASE:
 		return false
-	if MapRuntime.active:
-		return MapRuntime.is_inside_playable_grid(Vector2i(cell.x, cell.y))
-	var half := get_half_extents()
+	var map_runtime = MapRuntimeAccess.get_runtime()
+	if map_runtime != null and map_runtime.active:
+		return map_runtime.is_cell_unlocked(Vector2i(cell.x, cell.y)) and grid.has(cell)
+	var half := get_maximum_half_extents()
 	if (
 		cell.x < -half.x
 		or cell.x > half.x
@@ -62,11 +112,12 @@ func is_base_cell_in_bounds(cell: Vector3i) -> bool:
 
 
 func clamp_to_base_cell(cell: Vector3i) -> Vector3i:
-	var half := get_half_extents()
+	var min_cell := get_playable_min_cell()
+	var max_cell := get_playable_max_cell()
 	var layer: int = GameState.BASE
 	var clamped := Vector3i(
-		clampi(cell.x, -half.x, half.x),
-		clampi(cell.y, -half.y, half.y),
+		clampi(cell.x, min_cell.x, max_cell.x),
+		clampi(cell.y, min_cell.y, max_cell.y),
 		layer,
 	)
 	if grid.has(clamped):
@@ -77,6 +128,15 @@ func clamp_to_base_cell(cell: Vector3i) -> Vector3i:
 func expand_field(width_add: int, height_add: int) -> void:
 	if width_add <= 0 and height_add <= 0:
 		return
+	var map_runtime = MapRuntimeAccess.get_runtime()
+	if map_runtime != null and map_runtime.active:
+		var amount: int = maxi(width_add, height_add)
+		if map_runtime.unlock_next_region(amount):
+			field_expanded.emit(draw_range)
+			if _level_simulation != null and _level_simulation.has_method("refresh_grid_bounds"):
+				_level_simulation.refresh_grid_bounds()
+		return
+	var before_range: Vector2i = draw_range
 	draw_range.x += maxi(0, width_add)
 	draw_range.y += maxi(0, height_add)
 	var half_width: int = draw_range.x / 2
@@ -90,6 +150,10 @@ func expand_field(width_add: int, height_add: int) -> void:
 	field_expanded.emit(draw_range)
 	if _level_simulation != null and _level_simulation.has_method("refresh_grid_bounds"):
 		_level_simulation.refresh_grid_bounds()
+	BugReportLogger.record_event(
+		"GridExpanded",
+		"%dx%d -> %dx%d" % [before_range.x, before_range.y, draw_range.x, draw_range.y],
+	)
 
 
 func world_to_grid(pos: Vector2, layer: int = 0) -> Vector3i:
@@ -105,6 +169,17 @@ func grid_to_world(cell: Vector3i) -> Vector2:
 
 
 func add_entity(grid_position: Vector3i, entity: Entity) -> void:
+	if not grid.has(grid_position):
+		grid[grid_position] = {}
+	var existing = get_infrastructure(grid_position)
+	if existing != null and existing != entity:
+		if _level_simulation != null and not (existing is Wire) and existing.get_script() != JunctionMarkerScript:
+			_level_simulation.unregister_infrastructure(existing)
+		remove_entity(existing)
+		if is_instance_valid(existing):
+			if existing.get_parent() == self:
+				remove_child(existing)
+			existing.queue_free()
 	grid[grid_position]["Infrastructure"] = entity
 
 	_apply_entity_layer(entity)
@@ -157,12 +232,38 @@ func register_level_simulation(simulation) -> void:
 	_level_simulation = simulation
 
 
+func clear_level_simulation_reference() -> void:
+	_level_simulation = null
+
+
 func get_level_simulation():
+	if _level_simulation != null and not is_instance_valid(_level_simulation):
+		_level_simulation = null
 	return _level_simulation
 
 
 func remove_entity(object: Entity) -> void:
-	grid[object.grid_position].erase("Infrastructure")
+	if object == null:
+		return
+	var cell: Vector3i = object.grid_position
+	if not grid.has(cell):
+		return
+	if grid[cell].get("Infrastructure") == object:
+		grid[cell].erase("Infrastructure")
+
+
+func clear_wire_occupancy_at_cell(cell: Vector3i) -> void:
+	var entity = get_infrastructure(cell)
+	if entity == null:
+		return
+	var is_junction: bool = entity.get_script() == JunctionMarkerScript
+	if not (entity is Wire) and not is_junction:
+		return
+	remove_entity(entity)
+	if is_instance_valid(entity):
+		if entity.get_parent() == self:
+			remove_child(entity)
+		entity.queue_free()
 
 
 func apply_map_definition(map_def) -> void:
@@ -188,6 +289,68 @@ func clear_infrastructure(level_simulation = null) -> void:
 			remove_entity(entity)
 			if is_instance_valid(entity):
 				entity.queue_free()
+
+
+func clear_all_runtime_objects(level_simulation = null) -> void:
+	clear_infrastructure(level_simulation)
+	clear_all_runtime_sinks(level_simulation)
+	_sweep_orphan_runtime_nodes(level_simulation)
+	_clear_sink_development_previews()
+
+
+## Return every mutable field to the state the autoload has right after _ready():
+## no runtime entities, canonical field parameters, and a freshly built grid.
+##
+## apply_map_definition() and expand_field() both widen draw_range permanently,
+## so clearing entities alone leaves a grid that is still the wrong size. The
+## node itself is preserved, which keeps live autoload references valid.
+##
+## field_expanded is deliberately not emitted: this is a teardown operation, and
+## the next run announces its own dimensions through apply_map_definition().
+func reset_to_default_state(level_simulation = null) -> void:
+	clear_all_runtime_objects(level_simulation)
+	clear_level_simulation_reference()
+	cell_size = DEFAULT_CELL_SIZE
+	draw_range = DEFAULT_DRAW_RANGE
+	effective_radius = DEFAULT_EFFECTIVE_RADIUS
+	initialize_grid()
+
+
+func _sweep_orphan_runtime_nodes(level_simulation = null) -> void:
+	var removable: Array = []
+	for child in get_children():
+		if child == null:
+			continue
+		if _is_runtime_entity(child) or _is_runtime_visual(child):
+			if not removable.has(child):
+				removable.append(child)
+	for node in removable:
+		if level_simulation != null and node is Entity and level_simulation.has_method("unregister_infrastructure"):
+			level_simulation.unregister_infrastructure(node)
+		if node is Entity:
+			remove_entity(node)
+		if node.get_parent() == self:
+			remove_child(node)
+		if is_instance_valid(node):
+			node.queue_free()
+
+
+func _is_runtime_entity(node: Node) -> bool:
+	return (
+		node is Wire
+		or node is PowerSource
+		or node is PowerSink
+		or node is Transformer
+		or node.get_script() == JunctionMarkerScript
+	)
+
+
+func _is_runtime_visual(node: Node) -> bool:
+	if node.has_method("set_path_context"):
+		return true
+	if node.get_script() == EdgeDirectConnectorScript or node.get_script() == PowerLineVisualScript:
+		return true
+	return node.name.begins_with("DirectConnector_") or node.name.begins_with("PowerLine_")
 
 
 func clear_all_runtime_sinks(level_simulation = null) -> void:

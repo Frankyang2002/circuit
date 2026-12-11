@@ -76,7 +76,7 @@ static func validate(
 			return {"ok": false, "reason": "missing_edge", "edge_id": edge_id}
 		if edge.get_from_node_id() != node_ids[i] or edge.get_to_node_id() != node_ids[i + 1]:
 			return {"ok": false, "reason": "edge_connectivity", "edge_id": edge_id}
-		if not PathInterpolator.validate_path(edge.get_grid_path()):
+		if not PathInterpolator.validate_path(edge.get_grid_path(), edge.get_wire_type()):
 			return {"ok": false, "reason": "malformed_path", "edge_id": edge_id}
 
 	var sink_tier: int = route.get_tier_on_edge(edge_ids.size() - 1)
@@ -89,8 +89,7 @@ static func validate(
 			if runtime == null or not runtime.enabled:
 				return {"ok": false, "reason": "transformer_unregistered"}
 			if (
-				step.get_tier_before() != runtime.input_tier
-				or step.get_tier_after() != runtime.output_tier
+				not runtime.is_valid_transition(step.get_tier_before(), step.get_tier_after())
 			):
 				return {"ok": false, "reason": "transformer_tier_mismatch"}
 

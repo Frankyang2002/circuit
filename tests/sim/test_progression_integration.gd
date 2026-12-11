@@ -5,7 +5,7 @@ const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 var _runner: TestSuiteRunner
 
 var ProgressionSystem
-var ProgressionDefaults
+var RewardProgressionConfig
 var ProgressionSimStub
 var SinkSystem
 var SinkTimingConfig
@@ -35,7 +35,7 @@ func _load_scripts() -> void:
 	var sink_dir := sim_dir.path_join("sink/")
 	var demand_dir := sim_dir.path_join("demand/")
 	ProgressionSystem = load(prog_dir.path_join("progression_system.gd"))
-	ProgressionDefaults = load(prog_dir.path_join("progression_defaults.gd"))
+	RewardProgressionConfig = load(prog_dir.path_join("reward_progression_config.gd"))
 	ProgressionSimStub = load("res://tests/sim/stubs/progression_sim_stub.gd")
 	SinkSystem = load(sink_dir.path_join("sink_system.gd"))
 	SinkTimingConfig = load(sink_dir.path_join("sink_timing_config.gd"))
@@ -53,7 +53,7 @@ func _make_progression_with_sinks():
 	sim.transformer_system = SinkSystem.new()
 	sim.packet_system = SinkSystem.new()
 	var system = ProgressionSystem.new()
-	system.configure(sim, ProgressionDefaults.build_default_library())
+	system.configure(sim, RewardProgressionConfig.build_library())
 	sinks.delivery_completed.connect(system.on_delivery_completed)
 	return {"system": system, "sinks": sinks, "sim": sim}
 
@@ -79,10 +79,10 @@ func _run_integration_tests() -> void:
 		_runner.assert_true(sinks.begin_production(real_id), "PI2b begin production")
 		_runner.assert_true(sinks.begin_transit(real_id, 99), "PI2 begin transit")
 		_runner.assert_true(sinks.deliver_request(real_id, 99), "PI3 real delivery")
-		_runner.assert_eq(system.total_progress, 1, "PI4 real delivery grants progress once")
+		_runner.assert_eq(system.total_progress, 2, "PI4 real delivery grants T2 score once")
 
 		sinks.deliver_request(real_id, 99)
-		_runner.assert_eq(system.total_progress, 1, "PI5 duplicate delivery ignored")
+		_runner.assert_eq(system.total_progress, 2, "PI5 duplicate delivery ignored")
 
 		var save_data: Dictionary = system.to_dictionary()
 		var system_b = ProgressionSystem.new()
@@ -92,14 +92,14 @@ func _run_integration_tests() -> void:
 		sim_b.generator_system = SinkSystem.new()
 		sim_b.transformer_system = SinkSystem.new()
 		sim_b.packet_system = SinkSystem.new()
-		system_b.configure(sim_b, ProgressionDefaults.build_default_library())
+		system_b.configure(sim_b, RewardProgressionConfig.build_library())
 		_runner.assert_true(system_b.load_from_dictionary(save_data), "PI6 serialization load")
-		_runner.assert_eq(system_b.total_progress, 1, "PI7 serialized progress restored")
+		_runner.assert_eq(system_b.total_progress, 2, "PI7 serialized progress restored")
 
 		var bad_save: Dictionary = save_data.duplicate(true)
 		bad_save["pending_reward_entries"] = [{"milestone_key": "bad", "cycle_index": 99}]
 		var system_c = ProgressionSystem.new()
-		system_c.configure(ProgressionSimStub.new(), ProgressionDefaults.build_default_library())
+		system_c.configure(ProgressionSimStub.new(), RewardProgressionConfig.build_library())
 		system_c.load_from_dictionary(bad_save)
 		_runner.assert_eq(
 			int(system_c.get_snapshot().get("pending_reward_count", 0)),

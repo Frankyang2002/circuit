@@ -1,0 +1,19 @@
+{
+	"deliveries_per_minute": 25.6519880290637,
+	"generator_utilisation": 0.865683340458886,
+	"peak_active_sinks": 6,
+	"peak_packets_in_transit": 1,
+	"peak_packets_on_one_edge": 0,
+	"seed": 4242,
+	"time_to_first_delivery": 4.18333333333332,
+	"time_to_first_demand": 0.0166666666666667,
+	"time_to_progress": {
+		"10": 23.8999999999999,
+		"100": 233.900000000078,
+		"20": 47.8666666666652,
+		"30": 71.0166666666639,
+		"50": 117.866666666661
+	},
+	"total_deliveries": 100,
+	"total_sim_seconds": 233.900000000078
+}

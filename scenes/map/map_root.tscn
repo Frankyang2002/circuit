@@ -1,32 +1,36 @@
-[gd_scene load_steps=7 format=3 uid="uid://map_root_scene"]
+[gd_scene format=3 uid="uid://b1mwmmlihhkps"]
 
-[ext_resource type="Script" path="res://scripts/map/map_root.gd" id="1_root"]
-[ext_resource type="Script" path="res://scripts/map/outside_background.gd" id="2_outside"]
-[ext_resource type="Script" path="res://scripts/map/playable_ground_visual.gd" id="3_ground"]
-[ext_resource type="Script" path="res://scripts/map/river_visual_layer.gd" id="4_river"]
-[ext_resource type="Script" path="res://scripts/map/grid_overlay.gd" id="5_grid"]
-[ext_resource type="Script" path="res://scripts/map/map_debug_overlay.gd" id="6_debug"]
+[ext_resource type="Script" uid="uid://dpl7lvuke8oo8" path="res://scripts/map/map_root.gd" id="1_root"]
+[ext_resource type="Script" uid="uid://ck6kc0ld8v2wf" path="res://scripts/map/outside_background.gd" id="2_outside"]
+[ext_resource type="Script" uid="uid://h25l57heeu5m" path="res://scripts/map/playable_ground_visual.gd" id="3_ground"]
+[ext_resource type="Script" uid="uid://5nr4wpoqe4g1" path="res://scripts/map/river_visual_layer.gd" id="4_river"]
+[ext_resource type="Script" uid="uid://bul3rcsgualwt" path="res://scripts/map/grid_overlay.gd" id="5_grid"]
+[ext_resource type="Script" uid="uid://lcv7e215wipc" path="res://scripts/map/map_debug_overlay.gd" id="6_debug"]
+[ext_resource type="Script" uid="uid://c2p4dlf0wq4a" path="res://scripts/map/generator_free_zone_visual.gd" id="7_gfz"]
 
-[node name="MapRoot" type="Node2D"]
+[node name="MapRoot" type="Node2D" unique_id=1137983149]
 script = ExtResource("1_root")
 
-[node name="OutsideBackground" type="Node2D" parent="."]
+[node name="OutsideBackground" type="Node2D" parent="." unique_id=1694856236]
 script = ExtResource("2_outside")
 
-[node name="PlayableGround" type="Node2D" parent="."]
+[node name="PlayableGround" type="Node2D" parent="." unique_id=459302263]
 script = ExtResource("3_ground")
 
-[node name="RiverVisualLayer" type="Node2D" parent="."]
+[node name="RiverVisualLayer" type="Node2D" parent="." unique_id=1439040669]
 script = ExtResource("4_river")
 
-[node name="RiverGameplayLayer" type="Node2D" parent="."]
+[node name="GeneratorFreeZoneVisual" type="Node2D" parent="." unique_id=698445084]
+script = ExtResource("7_gfz")
 
-[node name="ZoneGameplayLayer" type="Node2D" parent="."]
+[node name="RiverGameplayLayer" type="Node2D" parent="." unique_id=1381941275]
 
-[node name="StartingEntityMarkers" type="Node2D" parent="."]
+[node name="ZoneGameplayLayer" type="Node2D" parent="." unique_id=47800445]
 
-[node name="GridOverlay" type="Node2D" parent="."]
+[node name="StartingEntityMarkers" type="Node2D" parent="." unique_id=860662932]
+
+[node name="GridOverlay" type="Node2D" parent="." unique_id=1509865944]
 script = ExtResource("5_grid")
 
-[node name="DebugOverlay" type="Node2D" parent="."]
+[node name="DebugOverlay" type="Node2D" parent="." unique_id=1951484066]
 script = ExtResource("6_debug")

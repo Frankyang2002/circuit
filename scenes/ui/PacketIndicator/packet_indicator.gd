@@ -11,7 +11,6 @@ const SILHOUETTE_SHADER: Shader = preload(
 @onready var background_shape: TextureRect = $BackgroundShape
 @onready var progress_shape: TextureRect = $ProgressShape
 @onready var failure_overlay: TextureRect = $FailureOverlay
-@onready var outline_shape: TextureRect = $OutlineShape
 
 var _configured_texture: Texture2D
 var _light_colour: Color = Color.WHITE
@@ -30,6 +29,8 @@ func _ready() -> void:
 	_background_material = _duplicate_shader_material(background_shape)
 	_progress_material = _duplicate_shader_material(progress_shape)
 	_failure_material = _duplicate_shader_material(failure_overlay)
+	clip_contents = false
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if _background_material == null:
 		background_shape.visible = false
 	if _progress_material == null:
@@ -37,6 +38,12 @@ func _ready() -> void:
 	if _failure_material == null:
 		failure_overlay.visible = false
 	_apply_configuration()
+	var leftover_glow := get_node_or_null("RouteWarningGlow")
+	if leftover_glow != null:
+		leftover_glow.visible = false
+	var leftover_outline := get_node_or_null("OutlineShape")
+	if leftover_outline != null:
+		leftover_outline.visible = false
 	set_indicator_visible(true)
 
 
@@ -76,30 +83,48 @@ func show_production(production_ratio: float) -> void:
 	)
 
 
-func show_demand_filled(failure_remaining_ratio: float) -> void:
+func show_demand_filled(
+	failure_remaining_ratio: float,
+	is_critical: bool = false,
+	_critical_window_fraction: float = -1.0,
+) -> void:
 	_reset_layers()
 	background_shape.visible = true
 	_set_background_colour(Color.BLACK)
 	progress_shape.visible = true
-	_set_progress_colour(_light_colour)
-	_set_progress(
-		clampf(failure_remaining_ratio, 0.0, 1.0),
-		true,
-		true
-	)
+	var fill_ratio: float = clampf(failure_remaining_ratio, 0.0, 1.0)
+	if is_critical:
+		_set_progress_colour(Color(1.0, 1.0, 1.0, 1.0))
+	else:
+		_set_progress_colour(_light_colour)
+	_set_progress(fill_ratio, true, true)
+	failure_overlay.visible = false
 
 
-func show_demand_empty(failure_remaining_ratio: float) -> void:
+func show_demand_empty(
+	failure_remaining_ratio: float,
+	is_critical: bool = false,
+	_critical_window_fraction: float = -1.0,
+) -> void:
 	_reset_layers()
 	background_shape.visible = true
 	_set_background_colour(Color.BLACK)
 	progress_shape.visible = true
-	_set_progress_colour(_dark_colour)
-	_set_progress(
-		clampf(failure_remaining_ratio, 0.0, 1.0),
-		true,
-		true
-	)
+	var fill_ratio: float = clampf(failure_remaining_ratio, 0.0, 1.0)
+	if is_critical:
+		_set_progress_colour(Color(1.0, 1.0, 1.0, 1.0))
+	else:
+		_set_progress_colour(_dark_colour)
+	_set_progress(fill_ratio, true, true)
+	failure_overlay.visible = false
+
+
+func get_demand_empty_fill_for_tests() -> float:
+	if not progress_shape.visible:
+		return -1.0
+	if _progress_material == null:
+		return -1.0
+	return float(_progress_material.get_shader_parameter("progress"))
 
 
 func show_demand_unpowered_slot() -> void:
@@ -118,7 +143,6 @@ func set_indicator_visible(value: bool) -> void:
 	visible = value
 
 
-## Visual debug: dark base + light radial fill.
 func debug_show_fill(progress: float, clockwise: bool) -> void:
 	_reset_layers()
 	background_shape.visible = true
@@ -128,7 +152,6 @@ func debug_show_fill(progress: float, clockwise: bool) -> void:
 	_set_progress(progress, clockwise, false)
 
 
-## Visual debug: full light base + clockwise overlay (dark by default).
 func debug_show_overlay(overlay_progress: float) -> void:
 	_reset_layers()
 	background_shape.visible = true
@@ -148,14 +171,12 @@ func _apply_configuration() -> void:
 	background_shape.texture = _configured_texture
 	progress_shape.texture = _configured_texture
 	failure_overlay.texture = _configured_texture
-	outline_shape.texture = _configured_texture
 
 
 func _reset_layers() -> void:
 	background_shape.visible = false
 	progress_shape.visible = false
 	failure_overlay.visible = false
-	outline_shape.visible = false
 
 
 func _set_background_colour(colour: Color) -> void:
@@ -212,42 +233,22 @@ func _set_failure_progress(value: float, clockwise: bool) -> void:
 
 func _duplicate_shader_material(node: CanvasItem) -> ShaderMaterial:
 	var source := node.material as ShaderMaterial
-
 	if source == null:
-		push_error(
-			"PacketIndicator: %s has no ShaderMaterial" % node.name
-		)
+		push_error("PacketIndicator: %s has no ShaderMaterial" % node.name)
 		return null
-
 	if source.shader == null:
-		push_error(
-			"PacketIndicator: %s ShaderMaterial has no shader assigned" %
-			node.name
-		)
+		push_error("PacketIndicator: %s ShaderMaterial has no shader assigned" % node.name)
 		return _assign_fallback_material(node)
-
 	var duplicated := source.duplicate(true) as ShaderMaterial
-
 	if duplicated == null:
-		push_error(
-			"PacketIndicator: failed to duplicate material on %s" %
-			node.name
-		)
+		push_error("PacketIndicator: failed to duplicate material on %s" % node.name)
 		return _assign_fallback_material(node)
-
 	if duplicated.shader == null:
-		push_error(
-			"PacketIndicator: duplicated material on %s lost its shader" %
-			node.name
-		)
+		push_error("PacketIndicator: duplicated material on %s lost its shader" % node.name)
 		duplicated.shader = _shader_for_node(node)
-
 	if duplicated.shader == null:
-		push_error(
-			"PacketIndicator: unable to recover shader on %s" % node.name
-		)
+		push_error("PacketIndicator: unable to recover shader on %s" % node.name)
 		return null
-
 	node.material = duplicated
 	return duplicated
 
@@ -255,9 +256,7 @@ func _duplicate_shader_material(node: CanvasItem) -> ShaderMaterial:
 func _assign_fallback_material(node: CanvasItem) -> ShaderMaterial:
 	var shader: Shader = _shader_for_node(node)
 	if shader == null:
-		push_error(
-			"PacketIndicator: shader preload is null for %s" % node.name
-		)
+		push_error("PacketIndicator: shader preload is null for %s" % node.name)
 		return null
 	var fallback := ShaderMaterial.new()
 	fallback.shader = shader
@@ -266,13 +265,13 @@ func _assign_fallback_material(node: CanvasItem) -> ShaderMaterial:
 
 
 func _shader_for_node(node: CanvasItem) -> Shader:
-	if node == background_shape or node == outline_shape:
+	if node == background_shape:
 		return SILHOUETTE_SHADER
 	return RADIAL_SHADER
 
 
 func _fit_layers_to_root() -> void:
-	for layer in [background_shape, progress_shape, failure_overlay, outline_shape]:
+	for layer in [background_shape, progress_shape, failure_overlay]:
 		if layer == null:
 			continue
 		layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

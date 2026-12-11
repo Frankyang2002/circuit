@@ -3,6 +3,7 @@ class_name UpgradeType
 
 enum EffectType {
 	WIRE_BUNDLE_STANDARD,
+	POWER_LINE_BUNDLE,
 	PRODUCTION_SPEED_TOKEN,
 	TIER_POWERED_DURATION,
 	TIER_PACKET_SPEED,
@@ -13,6 +14,9 @@ enum EffectType {
 	UNIVERSAL_GENERATOR_TOKEN,
 	ZONE_TOKEN,
 	DEMOLISH_TOKEN,
+	GLOBAL_DURATION,
+	INFRASTRUCTURE_BUNDLE,
+	TIER_PRODUCTION_SPEED,
 }
 
 enum TargetScope {
@@ -22,3 +26,27 @@ enum TargetScope {
 	PLACEMENT_TOKEN,
 	LOCAL_BUILDING,
 }
+
+
+static func is_repeatable_stat_effect(effect_type: int) -> bool:
+	return effect_type in [
+		EffectType.GLOBAL_PRODUCTION_SPEED,
+		EffectType.GLOBAL_DURATION,
+		EffectType.GLOBAL_PACKET_SPEED,
+		EffectType.TIER_PRODUCTION_SPEED,
+		EffectType.TIER_POWERED_DURATION,
+		EffectType.TIER_PACKET_SPEED,
+	]
+
+
+static func is_inventory_quantity_effect(effect_type: int) -> bool:
+	return effect_type in [
+		EffectType.WIRE_BUNDLE_STANDARD,
+		EffectType.POWER_LINE_BUNDLE,
+		EffectType.PRODUCTION_SPEED_TOKEN,
+		EffectType.GENERATOR_TOKEN,
+		EffectType.TRANSFORMER_PAIR,
+		EffectType.UNIVERSAL_GENERATOR_TOKEN,
+		EffectType.ZONE_TOKEN,
+		EffectType.DEMOLISH_TOKEN,
+	]

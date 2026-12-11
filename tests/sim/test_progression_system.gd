@@ -5,7 +5,7 @@ const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 var _runner: TestSuiteRunner
 
 var ProgressionSystem
-var ProgressionDefaults
+var RewardProgressionConfig
 var ProgressionValidator
 var ProgressionCycleLibrary
 var ProgressionCycleConfig
@@ -36,12 +36,12 @@ func _load_scripts() -> void:
 	var prog_dir := root_dir.path_join("scripts/progression/")
 	var sim_dir := root_dir.path_join("scripts/sim/")
 	ProgressionSystem = load(prog_dir.path_join("progression_system.gd"))
-	ProgressionDefaults = load(prog_dir.path_join("progression_defaults.gd"))
 	ProgressionValidator = load(prog_dir.path_join("progression_validator.gd"))
 	ProgressionCycleLibrary = load(prog_dir.path_join("progression_cycle_library.gd"))
 	ProgressionCycleConfig = load(prog_dir.path_join("progression_cycle_config.gd"))
 	ProgressMilestoneConfig = load(prog_dir.path_join("progress_milestone_config.gd"))
 	RewardType = load(prog_dir.path_join("reward_type.gd"))
+	RewardProgressionConfig = load(prog_dir.path_join("reward_progression_config.gd"))
 	ProgressionSimStub = load("res://tests/sim/stubs/progression_sim_stub.gd")
 	SinkSystem = load(sim_dir.path_join("sink/sink_system.gd"))
 
@@ -54,7 +54,7 @@ func _make_system(library = null):
 	sim.transformer_system = SinkSystem.new()
 	sim.packet_system = SinkSystem.new()
 	var system = ProgressionSystem.new()
-	var lib = library if library != null else ProgressionDefaults.build_default_library()
+	var lib = library if library != null else RewardProgressionConfig.build_library()
 	system.configure(sim, lib)
 	return system
 
@@ -75,7 +75,7 @@ func _run_system_tests() -> void:
 		bad.configure(ProgressionSimStub.new(), invalid)
 		_runner.assert_false(bad.active, "PS2 invalid library inactive")
 
-		_grant_progress(system, 12)
+		_grant_progress(system, 20)
 		var snap: Dictionary = system.get_snapshot()
 		_runner.assert_eq(int(snap.get("pending_reward_count", 0)), 1, "PS3 minor triggers reward")
 
@@ -87,7 +87,7 @@ func _run_system_tests() -> void:
 		system.resolve_current_reward(0)
 
 		var order_system = _make_system()
-		_grant_progress(order_system, 100)
+		_grant_progress(order_system, 215)
 		var thresholds: Array[int] = []
 		var queue = order_system.get("_reward_queue")
 		for entry in queue.duplicate_entries():
@@ -97,37 +97,29 @@ func _run_system_tests() -> void:
 			if thresholds[i] < thresholds[i - 1]:
 				ordered = false
 		_runner.assert_true(ordered, "PS5 rewards ordered by threshold")
-		_runner.assert_true(thresholds.size() >= 3, "PS6 multiple rewards queued at once")
+		_runner.assert_true(thresholds.size() >= 6, "PS6 five minors plus major queued")
 
 		var cycle_system = _make_system()
-		_grant_progress(cycle_system, 100)
-		_runner.assert_eq(cycle_system.current_cycle_index, 0, "PS7 super trigger does not advance cycle")
-		while int(cycle_system.get_snapshot().get("pending_reward_count", 0)) > 0:
-			var peek = cycle_system.get("_reward_queue").peek()
-			if peek.reward_type == RewardType.Type.SUPER:
-				break
-			cycle_system.resolve_current_reward(0)
-		_runner.assert_eq(cycle_system.current_cycle_index, 0, "PS8 old cycle active until super resolved")
-		cycle_system.resolve_current_reward(0)
-		_runner.assert_eq(cycle_system.current_cycle_index, 1, "PS9 cycle advances once after super resolved")
-		_runner.assert_eq(cycle_system.current_super_target, 250, "PS10 cycle2 target loaded")
-		_runner.assert_eq(cycle_system.cycle_start_progress, 100, "PS11 cycle2 start progress")
-		_runner.assert_eq(cycle_system.cycle_entry_progress, 100, "PS12 cycle entry progress stored")
+		_grant_progress(cycle_system, 215)
+		_runner.assert_eq(cycle_system.current_cycle_index, 1, "PS7 completing five minors advances cycle")
+		_runner.assert_eq(cycle_system.current_super_target, RewardProgressionConfig.cycle_end_score(1), "PS10 cycle2 target loaded")
+		_runner.assert_eq(cycle_system.cycle_start_progress, 215, "PS11 cycle2 start progress")
+		_runner.assert_eq(cycle_system.cycle_entry_progress, 215, "PS12 cycle entry progress stored")
 		_runner.assert_eq(
 			int(cycle_system.get_snapshot().get("pending_reward_count", 0)),
-			0,
-			"PS13 no immediate cycle2 rewards",
+			6,
+			"PS13 first cycle rewards remain queued",
 		)
 
-		_grant_progress(cycle_system, 18)
+		_grant_progress(cycle_system, 90)
 		var c2_snap: Dictionary = cycle_system.get_snapshot()
-		_runner.assert_eq(int(c2_snap.get("pending_reward_count", 0)), 1, "PS14 cycle2 first minor at 118")
+		_runner.assert_eq(int(c2_snap.get("pending_reward_count", 0)), 7, "PS14 cycle2 first minor at 305")
 
 		var c2_first_threshold: int = 0
 		for milestone in c2_snap.get("milestones", []):
 			if milestone.get("milestone_id", "") == "minor_1":
 				c2_first_threshold = int(milestone.get("absolute_threshold", 0))
-		_runner.assert_eq(c2_first_threshold, 115, "PS15 cycle2 threshold relative")
+		_runner.assert_eq(c2_first_threshold, 305, "PS15 cycle2 threshold relative")
 
 		var copy = cycle_system.get_snapshot()
 		copy["total_progress"] = 9999
@@ -135,9 +127,10 @@ func _run_system_tests() -> void:
 		_runner.assert_true(int(fresh.get("total_progress", 0)) != 9999, "PS16 snapshot defensive copy")
 		_runner.assert_true(fresh.has("display_ratio"), "PS17 snapshot has display_ratio")
 		_runner.assert_true(fresh.has("cycle_start_progress"), "PS18 snapshot has cycle_start")
+		_runner.assert_true(fresh.has("endpoint_label"), "PS18b snapshot has endpoint label")
 
 		var system_c = _make_system()
-		_grant_progress(system_c, 12)
+		_grant_progress(system_c, 20)
 		_grant_progress(system_c, 1)
 		var dup_snap: Dictionary = system_c.get_snapshot()
 		_runner.assert_eq(int(dup_snap.get("pending_reward_count", 0)), 1, "PS19 claimed not retriggered")
@@ -148,4 +141,5 @@ func _run_system_tests() -> void:
 
 		var save_data: Dictionary = cycle_system.to_dictionary()
 		_runner.assert_true(save_data.has("claimed_milestone_keys"), "PS21 serialization keys preserved")
+		_runner.assert_true(save_data.has("majors_earned_toward_super"), "PS21b major counter serialized")
 	)

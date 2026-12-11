@@ -1,6 +1,7 @@
 extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
+const SimTestFactory = preload("res://tests/sim/sim_test_factory.gd")
 
 var _runner: TestSuiteRunner
 
@@ -47,14 +48,7 @@ func _load_scripts() -> void:
 
 
 func _harness():
-	var sim = {
-		"graph": GridGraph.new(),
-		"binding": GridGraphBinding.new(),
-	}
-	sim.placement = PlacementController.new(sim)
-	sim.placement.test_wire_inventory = 20
-	sim.placement.test_spatial_grid = {}
-	return sim
+	return SimTestFactory.make_placement_sim(20)
 
 
 func _branch_setup(sim) -> Dictionary:
@@ -116,7 +110,7 @@ func _run_branch_delete_tests() -> void:
 		_runner.assert_true(upstream_id != downstream_id, "BD2 upstream and downstream differ")
 		_runner.assert_true(branch_id != upstream_id, "BD2 branch differs from upstream")
 
-		var inventory_before = sim.placement.test_wire_inventory
+		var inventory_before = SimTestFactory.wire_length(sim)
 		var delete_preview = sim.placement.preview_deletion_at_cell(Vector3i(3, 1, 0))
 		var branch_refund: int = 0
 		var refund_map: Dictionary = sim.placement.calculate_wire_refund_for_edges(
@@ -128,7 +122,7 @@ func _run_branch_delete_tests() -> void:
 		_runner.assert_result_not_null(delete_branch, "BD3 delete branch returns result")
 		_runner.assert_true(delete_branch.ok, "BD3 delete branch succeeds")
 		_runner.assert_eq(
-			sim.placement.test_wire_inventory,
+			SimTestFactory.wire_length(sim),
 			inventory_before + branch_refund,
 			"BD3 branch delete refunds removed wire",
 		)

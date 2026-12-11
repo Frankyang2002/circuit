@@ -5,6 +5,7 @@ class_name TransformerSystem
 const TransformerJob = preload("transformer_job.gd")
 const TransformerJobState = preload("transformer_job_state.gd")
 const TransformerQueueState = preload("transformer_queue_state.gd")
+const TransformerRules = preload("transformer_rules.gd")
 const TransformerTimingConfig = preload("transformer_timing_config.gd")
 const TransformerLog = preload("transformer_log.gd")
 const TransformerMetrics = preload("transformer_metrics.gd")
@@ -159,10 +160,19 @@ func try_admit_packet(packet_id: int) -> bool:
 	if runtime == null or not runtime.enabled:
 		TransformerLog.input_blocked(packet_id, transformer_node_id, "transformer_unregistered")
 		return false
-	if packet.energy_tier != runtime.input_tier:
+	if not route.is_transformer_after_edge(edge_index):
+		return false
+	var transformer_step = route.get_transformer_step_for_node(transformer_node_id)
+	if transformer_step == null:
 		TransformerLog.input_blocked(packet_id, transformer_node_id, "input_tier_mismatch")
 		return false
-	if not route.is_transformer_after_edge(edge_index):
+	var input_tier: int = packet.energy_tier
+	var output_tier: int = transformer_step.get_tier_after()
+	if transformer_step.get_tier_before() != input_tier:
+		TransformerLog.input_blocked(packet_id, transformer_node_id, "input_tier_mismatch")
+		return false
+	if not runtime.is_valid_transition(input_tier, output_tier):
+		TransformerLog.input_blocked(packet_id, transformer_node_id, "input_tier_mismatch")
 		return false
 
 	_ensure_queue_state(transformer_node_id, runtime.processing_slot_count)
@@ -174,22 +184,25 @@ func try_admit_packet(packet_id: int) -> bool:
 	if _packet_to_job.has(packet_id):
 		return false
 
-	var duration: float = TransformerTimingConfig.duration_for_input_tier(runtime.input_tier)
-	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null and _sim.upgrade_service.modifiers != null:
-		duration = _sim.upgrade_service.modifiers.get_transformer_processing_duration(
-			runtime.input_tier,
-			transformer_node_id,
-		)
+	var hop_durations: Array[float] = _hop_durations_for_conversion(
+		input_tier,
+		output_tier,
+		transformer_node_id,
+	)
+	var duration: float = 0.0
+	for hop_duration in hop_durations:
+		duration += hop_duration
 	var job := TransformerJob.new(
 		_next_job_id,
 		packet_id,
 		packet.request_id,
 		packet.route_id,
 		transformer_node_id,
-		runtime.input_tier,
-		runtime.output_tier,
+		input_tier,
+		output_tier,
 		_sim_time,
 		duration,
+		hop_durations,
 	)
 	_next_job_id += 1
 	_jobs[job.get_job_id()] = job
@@ -252,7 +265,48 @@ func cancel_jobs_for_transformer(transformer_node_id: int, reason: String) -> Ar
 
 
 func on_topology_changed() -> void:
-	pass
+	attempt_ready_outputs()
+
+
+func get_primary_processing_job(transformer_node_id: int) -> TransformerJob:
+	var queue_state: TransformerQueueState = _queues.get(transformer_node_id)
+	if queue_state == null:
+		return null
+	for slot_index in range(queue_state.active_slot_job_ids.size()):
+		var job_id: int = queue_state.active_slot_job_ids[slot_index]
+		if job_id <= 0:
+			continue
+		var job: TransformerJob = _jobs.get(job_id)
+		if job == null:
+			continue
+		if job.get_state() == TransformerJobState.State.PROCESSING:
+			return job
+	return null
+
+
+func get_processing_progress(job: TransformerJob) -> float:
+	if job == null:
+		return 0.0
+	if job.processing_duration <= 0.0:
+		return 1.0
+	return clampf(
+		1.0 - (job.get_processing_remaining() / job.processing_duration),
+		0.0,
+		1.0,
+	)
+
+
+func get_stage_progress_state(job: TransformerJob) -> Dictionary:
+	if job == null:
+		return {}
+	return {
+		"stage_tiers": job.get_stage_tiers(),
+		"fills": job.get_stage_fill_ratios(),
+		"current_tier": job.get_current_tier(),
+		"output_tier": job.output_tier,
+		"input_tier": job.input_tier,
+		"processing": job.get_state() == TransformerJobState.State.PROCESSING,
+	}
 
 
 func get_transformer_metrics(node_id: int) -> Dictionary:
@@ -360,6 +414,7 @@ func _start_job_in_slot(transformer_node_id: int, slot_index: int, job_id: int) 
 	var packet = _sim.packet_system.get_packet(job.get_packet_id())
 	if packet != null:
 		packet.state = PacketState.State.IN_TRANSFORMER
+	_sync_job_packet_tier(job)
 	TransformerLog.started(job.get_job_id(), job.get_packet_id(), transformer_node_id, job.processing_duration)
 	_sync_metrics(transformer_node_id)
 
@@ -381,10 +436,17 @@ func _advance_active_jobs(delta: float) -> void:
 				continue
 			if job.get_state() != TransformerJobState.State.PROCESSING:
 				continue
-			job.advance_processing(delta)
-			if job.get_processing_remaining() > 0.0:
+			var tier_changed: bool = job.advance_processing(delta)
+			if tier_changed:
+				_sync_job_packet_tier(job)
+			if (
+				job.get_state() == TransformerJobState.State.PROCESSING
+				and job.get_processing_remaining() > 0.0
+			):
 				continue
-			job.mark_ready_for_output()
+			if job.get_state() != TransformerJobState.State.READY_FOR_OUTPUT:
+				job.mark_ready_for_output()
+				_sync_job_packet_tier(job)
 			var packet = _sim.packet_system.get_packet(job.get_packet_id())
 			if packet != null:
 				packet.state = PacketState.State.WAITING_FOR_TRANSFORMER_OUTPUT
@@ -512,6 +574,101 @@ func reset_for_run() -> void:
 	paused = false
 
 
+func capture_snapshot() -> Dictionary:
+	var jobs: Array = []
+	for job_id in _jobs.keys():
+		var job: TransformerJob = _jobs[job_id]
+		if job == null:
+			continue
+		jobs.append({
+			"transformer_job_id": job.transformer_job_id,
+			"packet_id": job.packet_id,
+			"request_id": job.request_id,
+			"route_id": job.route_id,
+			"transformer_node_id": job.transformer_node_id,
+			"input_tier": job.input_tier,
+			"output_tier": job.output_tier,
+			"current_tier": job.current_tier,
+			"queued_at_sim_time": job.queued_at_sim_time,
+			"processing_started_at": job.processing_started_at,
+			"processing_duration": job.processing_duration,
+			"processing_remaining": job.processing_remaining,
+			"hop_durations": job.hop_durations.duplicate(),
+			"hop_index": job.hop_index,
+			"hop_remaining": job.hop_remaining,
+			"state": int(job.state),
+		})
+	var queues: Array = []
+	for transformer_id in _queues.keys():
+		var queue: TransformerQueueState = _queues[transformer_id]
+		if queue == null:
+			continue
+		queues.append({
+			"transformer_node_id": int(queue.transformer_node_id),
+			"queued_job_ids": queue.queued_job_ids.duplicate(),
+			"active_slot_job_ids": queue.active_slot_job_ids.duplicate(),
+			"output_buffer_job_ids": queue.output_buffer_job_ids.duplicate(),
+		})
+	return {
+		"sim_time": _sim_time,
+		"next_job_id": _next_job_id,
+		"jobs": jobs,
+		"queues": queues,
+	}
+
+
+func restore_snapshot(data: Dictionary) -> void:
+	reset_for_run()
+	_sim_time = float(data.get("sim_time", 0.0))
+	_next_job_id = maxi(1, int(data.get("next_job_id", 1)))
+	for job_data in data.get("jobs", []):
+		if typeof(job_data) != TYPE_DICTIONARY:
+			continue
+		var hop_raw: Array = job_data.get("hop_durations", [])
+		var job := TransformerJob.new(
+			int(job_data.get("transformer_job_id", -1)),
+			int(job_data.get("packet_id", -1)),
+			int(job_data.get("request_id", -1)),
+			int(job_data.get("route_id", -1)),
+			int(job_data.get("transformer_node_id", -1)),
+			int(job_data.get("input_tier", 1)),
+			int(job_data.get("output_tier", 2)),
+			float(job_data.get("queued_at_sim_time", 0.0)),
+			float(job_data.get("processing_duration", 0.0)),
+			hop_raw,
+		)
+		job.current_tier = int(job_data.get("current_tier", job.input_tier))
+		job.processing_started_at = float(job_data.get("processing_started_at", -1.0))
+		job.processing_remaining = float(job_data.get("processing_remaining", job.processing_duration))
+		job.hop_index = int(job_data.get("hop_index", 0))
+		job.hop_remaining = float(job_data.get("hop_remaining", 0.0))
+		job.state = int(job_data.get("state", 0))
+		if job.transformer_job_id <= 0:
+			continue
+		_jobs[job.transformer_job_id] = job
+		_packet_to_job[job.packet_id] = job.transformer_job_id
+		_next_job_id = maxi(_next_job_id, job.transformer_job_id + 1)
+	for queue_data in data.get("queues", []):
+		if typeof(queue_data) != TYPE_DICTIONARY:
+			continue
+		var transformer_id: int = int(queue_data.get("transformer_node_id", -1))
+		if transformer_id <= 0:
+			continue
+		var queue := TransformerQueueState.new()
+		var active_ids: Array = queue_data.get("active_slot_job_ids", [])
+		queue.configure(transformer_id, maxi(1, active_ids.size()))
+		queue.queued_job_ids.clear()
+		for job_id in queue_data.get("queued_job_ids", []):
+			queue.queued_job_ids.append(int(job_id))
+		queue.active_slot_job_ids.clear()
+		for job_id in active_ids:
+			queue.active_slot_job_ids.append(int(job_id))
+		queue.output_buffer_job_ids.clear()
+		for job_id in queue_data.get("output_buffer_job_ids", []):
+			queue.output_buffer_job_ids.append(int(job_id))
+		_queues[transformer_id] = queue
+
+
 func _record_blocked_input(node_id: int) -> void:
 	var metrics: TransformerMetrics = _metrics.get(node_id)
 	if metrics != null:
@@ -543,9 +700,49 @@ func _sync_metrics(node_id: int) -> void:
 
 
 func _hypothetical_processing_duration(input_tier: int, transformer_node_id: int) -> float:
+	return _conversion_duration_for(input_tier, input_tier + 1, transformer_node_id)
+
+
+func _conversion_duration_for(
+	input_tier: int,
+	output_tier: int,
+	transformer_node_id: int,
+) -> float:
+	var total: float = 0.0
+	for hop_duration in _hop_durations_for_conversion(input_tier, output_tier, transformer_node_id):
+		total += hop_duration
+	return total
+
+
+func _hop_durations_for_conversion(
+	input_tier: int,
+	output_tier: int,
+	transformer_node_id: int,
+) -> Array[float]:
+	var durations: Array[float] = []
+	var from_tiers: Array[int] = TransformerTimingConfig.hop_from_tiers(input_tier, output_tier)
+	if from_tiers.is_empty() and input_tier != output_tier:
+		from_tiers.append(input_tier)
+	for from_tier in from_tiers:
+		durations.append(_hop_duration_for_tier(from_tier, transformer_node_id))
+	return durations
+
+
+func _hop_duration_for_tier(input_tier: int, transformer_node_id: int) -> float:
 	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null and _sim.upgrade_service.modifiers != null:
 		return _sim.upgrade_service.modifiers.get_transformer_processing_duration(
 			input_tier,
 			transformer_node_id,
 		)
 	return TransformerTimingConfig.duration_for_input_tier(input_tier)
+
+
+func _sync_job_packet_tier(job: TransformerJob) -> void:
+	if job == null or _sim == null or _sim.packet_system == null:
+		return
+	if _sim.packet_system.has_method("sync_packet_energy_tier"):
+		_sim.packet_system.sync_packet_energy_tier(job.get_packet_id(), job.get_current_tier())
+		return
+	var packet = _sim.packet_system.get_packet(job.get_packet_id())
+	if packet != null:
+		packet.energy_tier = job.get_current_tier()

@@ -1,7 +1,7 @@
-[gd_scene load_steps=2 format=3 uid="uid://levelcarouselcard01"]
+[gd_scene format=3 uid="uid://c6hapeagr6vgy"]
 
-[ext_resource type="Script" path="res://scripts/menu/level_select/level_carousel_card.gd" id="1"]
+[ext_resource type="Script" uid="uid://cbm788ybfp627" path="res://scripts/menu/level_select/level_carousel_card.gd" id="1"]
 
-[node name="LevelCarouselCard" type="PanelContainer"]
+[node name="LevelCarouselCard" type="PanelContainer" unique_id=337903832]
 custom_minimum_size = Vector2(380, 620)
 script = ExtResource("1")

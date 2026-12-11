@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="GameBalance" format=3 uid="uid://b3e8cg4hiskc6"]
+
+[ext_resource type="Script" uid="uid://bpcdutct26e6j" path="res://scripts/balance/game_balance.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+standard_wire_bundle_amount = 20
+power_line_bundle_amount = 3

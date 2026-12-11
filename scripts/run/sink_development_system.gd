@@ -18,6 +18,7 @@ var _next_id: int = 1
 var _entries: Dictionary = {}
 var _cell_to_id: Dictionary = {}
 var _preview_nodes: Dictionary = {}
+var _run_generation: int = 0
 
 
 func configure(
@@ -29,6 +30,14 @@ func configure(
 	_sim = level_simulation
 	_config = config
 	_validator.configure(level_simulation, config, grid_half_width, grid_half_height)
+
+
+func get_run_generation() -> int:
+	return _run_generation
+
+
+func is_run_generation_current(run_generation: int) -> bool:
+	return run_generation == _run_generation
 
 
 func get_reserved_cells() -> Dictionary:
@@ -46,7 +55,12 @@ func get_reserved_cells_vector3() -> Array[Vector3i]:
 	return cells
 
 
-func begin_sink_development(cell: Vector3i, tier: int, duration: float = -1.0) -> int:
+func begin_sink_development(
+	cell: Vector3i,
+	tier: int,
+	duration: float = -1.0,
+	allow_path_break: bool = false,
+) -> int:
 	if _cell_to_id.has(cell):
 		return -1
 	var resolved_duration: float = duration
@@ -54,7 +68,7 @@ func begin_sink_development(cell: Vector3i, tier: int, duration: float = -1.0) -
 		resolved_duration = _config.sink_development_duration
 	if resolved_duration <= 0.0:
 		resolved_duration = 3.0
-	if not _validator.is_valid_sink_spawn(cell, get_reserved_cells()):
+	if not _validator.is_in_bounds(cell):
 		return -1
 	var record := SinkDevelopmentRecord.new()
 	record.development_id = _next_id
@@ -63,6 +77,8 @@ func begin_sink_development(cell: Vector3i, tier: int, duration: float = -1.0) -
 	record.tier = tier
 	record.duration = resolved_duration
 	record.remaining = resolved_duration
+	record.run_generation = _run_generation
+	record.allow_path_break = allow_path_break
 	_entries[record.development_id] = record
 	_cell_to_id[cell] = record.development_id
 	_spawn_preview(record)
@@ -76,6 +92,8 @@ func advance(delta: float) -> void:
 	var completed_ids: Array[int] = []
 	for development_id in _entries.keys():
 		var record: SinkDevelopmentRecord = _entries[development_id]
+		if record.run_generation != _run_generation:
+			continue
 		record.remaining -= delta
 		if record.remaining <= 0.0:
 			completed_ids.append(int(development_id))
@@ -87,8 +105,8 @@ func complete_sink_development(development_id: int) -> bool:
 	var record: SinkDevelopmentRecord = _entries.get(development_id)
 	if record == null:
 		return false
-	if not _validator.is_valid_sink_spawn(record.cell, _reserved_without(record.cell)):
-		cancel_sink_development(development_id, "revalidation_failed")
+	if record.run_generation != _run_generation:
+		cancel_sink_development(development_id, "stale_generation")
 		return false
 	_dismantle_overlapping_wires(record.cell)
 	_remove_preview(development_id)
@@ -108,13 +126,16 @@ func cancel_sink_development(development_id: int, reason: String = "cancelled") 
 	development_cancelled.emit(development_id, reason)
 
 
-func reset_for_run() -> void:
+func reset_for_run(run_generation: int = -1) -> void:
 	for development_id in _entries.keys():
-		_remove_preview(int(development_id))
+		_remove_preview(int(development_id), true)
 	_entries.clear()
 	_cell_to_id.clear()
+	_preview_nodes.clear()
 	_next_id = 1
 	paused = false
+	if run_generation >= 0:
+		_run_generation = run_generation
 
 
 func to_dictionary() -> Dictionary:
@@ -125,12 +146,14 @@ func to_dictionary() -> Dictionary:
 	return {
 		"next_id": _next_id,
 		"paused": paused,
+		"run_generation": _run_generation,
 		"entries": entries,
 	}
 
 
 func load_from_dictionary(data: Dictionary) -> void:
-	reset_for_run()
+	var generation: int = int(data.get("run_generation", _run_generation))
+	reset_for_run(generation)
 	_next_id = int(data.get("next_id", 1))
 	paused = bool(data.get("paused", false))
 	for entry_data in data.get("entries", []):
@@ -139,6 +162,7 @@ func load_from_dictionary(data: Dictionary) -> void:
 		var record = _record_from_dictionary(entry_data)
 		if record.development_id < 0:
 			continue
+		record.run_generation = _run_generation
 		_entries[record.development_id] = record
 		_cell_to_id[record.cell] = record.development_id
 		_next_id = maxi(_next_id, record.development_id + 1)
@@ -155,6 +179,8 @@ func _dismantle_overlapping_wires(cell: Vector3i) -> void:
 	if _sim == null or _sim.placement == null:
 		return
 	_sim.placement.dismantle_wire_routes_at_cell(cell, "sink_construction")
+	if _sim.placement.has_method("purge_stale_wire_occupancy_at_cell"):
+		_sim.placement.purge_stale_wire_occupancy_at_cell(cell)
 
 
 func _spawn_preview(record: SinkDevelopmentRecord) -> void:
@@ -172,10 +198,13 @@ func _spawn_preview(record: SinkDevelopmentRecord) -> void:
 	_preview_nodes[record.development_id] = preview
 
 
-func _remove_preview(development_id: int) -> void:
+func _remove_preview(development_id: int, immediate: bool = false) -> void:
 	var preview = _preview_nodes.get(development_id)
 	if preview != null and is_instance_valid(preview):
-		preview.queue_free()
+		if immediate:
+			preview.free()
+		else:
+			preview.queue_free()
 	_preview_nodes.erase(development_id)
 
 
@@ -190,6 +219,8 @@ func _record_from_dictionary(data: Dictionary) -> SinkDevelopmentRecord:
 	record.tier = int(data.get("tier", 1))
 	record.remaining = float(data.get("remaining", 0.0))
 	record.duration = float(data.get("duration", 0.0))
+	record.run_generation = int(data.get("run_generation", _run_generation))
+	record.allow_path_break = bool(data.get("allow_path_break", false))
 	return record
 
 

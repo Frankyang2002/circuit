@@ -4,7 +4,7 @@ class_name ProgressionMilestoneEvaluator
 const ProgressionCycleConfig = preload("progression_cycle_config.gd")
 const ProgressMilestoneConfig = preload("progress_milestone_config.gd")
 const ProgressionValidator = preload("progression_validator.gd")
-const RewardType = preload("reward_type.gd")
+const RewardProgressionConfig = preload("reward_progression_config.gd")
 
 
 static func build_milestone_views(
@@ -22,11 +22,7 @@ static func build_milestone_views(
 		if milestone == null:
 			continue
 		var key: String = ProgressionValidator.milestone_key(cycle.cycle_id, milestone.milestone_id)
-		var threshold: int = ProgressionValidator.compute_milestone_threshold(
-			cycle_start_progress,
-			cycle.super_target,
-			milestone.normalized_position,
-		)
+		var threshold: int = threshold_for_milestone(cycle, cycle_start_progress, milestone)
 		var state: String = "UPCOMING"
 		if claimed_keys.has(key):
 			state = "CLAIMED"
@@ -64,11 +60,7 @@ static func find_crossed_milestones(
 		var key: String = ProgressionValidator.milestone_key(cycle.cycle_id, milestone.milestone_id)
 		if claimed_keys.has(key) or triggered_keys.has(key):
 			continue
-		var threshold: int = ProgressionValidator.compute_milestone_threshold(
-			cycle_start_progress,
-			cycle.super_target,
-			milestone.normalized_position,
-		)
+		var threshold: int = threshold_for_milestone(cycle, cycle_start_progress, milestone)
 		if old_progress < threshold and new_progress >= threshold:
 			crossed.append({
 				"milestone_key": key,
@@ -84,3 +76,20 @@ static func find_crossed_milestones(
 		return String(a["milestone_key"]) < String(b["milestone_key"])
 	)
 	return crossed
+
+
+static func threshold_for_milestone(
+	cycle: ProgressionCycleConfig,
+	cycle_start_progress: int,
+	milestone: ProgressMilestoneConfig,
+) -> int:
+	if cycle != null and milestone != null and String(milestone.milestone_id).begins_with("minor_"):
+		return RewardProgressionConfig.minor_threshold(
+			RewardProgressionConfig.cycle_index_from_id(cycle.cycle_id),
+			RewardProgressionConfig.minor_slot_from_id(milestone.milestone_id),
+		)
+	return ProgressionValidator.compute_milestone_threshold(
+		cycle_start_progress,
+		cycle.super_target if cycle != null else 0,
+		milestone.normalized_position if milestone != null else 0.0,
+	)

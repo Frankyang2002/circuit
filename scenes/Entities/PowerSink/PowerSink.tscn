@@ -5,19 +5,23 @@
 [node name="PowerSink" type="Node2D" unique_id=1112436224]
 script = ExtResource("1_66pgd")
 
-[node name="DemandIndicatorAnchor" type="Control" parent="."]
+[node name="DemandIndicatorAnchor" type="Control" parent="." unique_id=1773961961]
+z_index = 20
 layout_mode = 3
 anchors_preset = 0
-offset_top = -46.0
-offset_bottom = -46.0
+offset_top = -41.0
+offset_bottom = -41.0
+mouse_filter = 2
 
-[node name="DemandIndicators" type="HBoxContainer" parent="DemandIndicatorAnchor"]
+[node name="DemandIndicators" type="HBoxContainer" parent="DemandIndicatorAnchor" unique_id=326390263]
+z_index = 1
 layout_mode = 0
 offset_right = 16.0
 offset_bottom = 16.0
+mouse_filter = 2
 theme_override_constants/separation = 4
 alignment = 1
 
-[node name="VisualRoot" type="Node2D" parent="."]
+[node name="VisualRoot" type="Node2D" parent="." unique_id=618312663]
 
 [node name="Sprite2D" type="Sprite2D" parent="VisualRoot" unique_id=288189490]

@@ -8,6 +8,7 @@ const BUILDINGS: int = 10
 const PACKETS: int = 20
 const DEBUG_LABELS: int = 30
 const OVERLAYS: int = 40
+const INDICATORS: int = 60
 
 const WIRE_JOINT_FILL: int = 0
 const WIRE_JOINT_RING: int = 1
@@ -54,6 +55,13 @@ static func apply_debug_label(node: CanvasItem) -> void:
 	if node == null:
 		return
 	node.z_index = DEBUG_LABELS
+	node.z_as_relative = false
+
+
+static func apply_indicator_overlay(node: CanvasItem) -> void:
+	if node == null:
+		return
+	node.z_index = INDICATORS
 	node.z_as_relative = false
 
 

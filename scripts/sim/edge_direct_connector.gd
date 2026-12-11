@@ -1,7 +1,9 @@
 extends Node2D
 class_name EdgeDirectConnector
 
-const WirePathGeometry = preload("wire_path_geometry.gd")
+## Logical binding / selection hook for a 2-cell standard edge.
+## Cable geometry is drawn by WireNetworkVisual (unique centre-to-centre edges).
+
 const VisualLayers = preload("../visual/visual_layers.gd")
 
 var graph_edge_id: int = -1
@@ -31,71 +33,16 @@ func configure(
 
 func _ready() -> void:
 	VisualLayers.apply_wire_root(self)
-	if _from_cell != Vector3i.ZERO or _to_cell != Vector3i.ZERO:
-		update_visuals()
+	update_visuals()
 
 
 func update_visuals() -> void:
 	for line in lines:
-		if line != null and line.is_inside_tree():
-			remove_child(line)
-		if line != null:
+		if line != null and is_instance_valid(line):
 			line.queue_free()
 	lines.clear()
-
-	if not _grid_to_world.is_valid() or (_from_cell == Vector3i.ZERO and _to_cell == Vector3i.ZERO):
-		return
-
-	global_position = _grid_to_world.call(_from_cell)
-	var end_local: Vector2 = _grid_to_world.call(_to_cell) - global_position
-	_add_sheathed_segment(Vector2.ZERO, end_local)
+	## No local strokes — WireNetworkVisual owns geometry.
 
 
 func loop_indication() -> void:
-	for line in lines:
-		if line == null or not line.is_inside_tree():
-			continue
-		var tween := get_tree().create_tween()
-		var original_color = line.default_color
-		var flash_color = Color(
-			lerp(original_color.r, 1.0, 0.7),
-			lerp(original_color.g, 0.0, 0.7),
-			lerp(original_color.b, 0.0, 0.7),
-			original_color.a,
-		)
-		tween.tween_property(line, "default_color", flash_color, 0.1)
-		tween.tween_property(line, "default_color", original_color, 0.3).set_delay(0.05)
-
-
-func _add_sheathed_segment(
-	start: Vector2,
-	end: Vector2,
-	core_color: Color = GlobalColours.WIRE_CORE,
-	sheath_color: Color = GlobalColours.WIRE_SHEATH,
-) -> void:
-	var style := _style_colors()
-	var sheath := Line2D.new()
-	sheath.width = WirePathGeometry.SHEATH_WIDTH * style["width_mult"]
-	sheath.default_color = style["sheath"]
-	sheath.add_point(start)
-	sheath.add_point(end)
-	VisualLayers.apply_wire_child(sheath, VisualLayers.WIRE_LINE_SHEATH)
-	lines.append(sheath)
-	add_child(sheath)
-
-	var core := Line2D.new()
-	core.width = WirePathGeometry.CORE_WIDTH * style["width_mult"]
-	core.default_color = style["core"]
-	core.add_point(start)
-	core.add_point(end)
-	VisualLayers.apply_wire_child(core, VisualLayers.WIRE_LINE_CORE)
-	lines.append(core)
-	add_child(core)
-
-
-func _style_colors() -> Dictionary:
-	return {
-		"core": GlobalColours.WIRE_CORE,
-		"sheath": GlobalColours.WIRE_SHEATH,
-		"width_mult": 1.0,
-	}
+	pass

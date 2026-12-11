@@ -10,6 +10,8 @@ const SinkRuntimeState = preload("sink_runtime_state.gd")
 const SinkState = preload("sink_state.gd")
 const SinkTimingConfig = preload("sink_timing_config.gd")
 const SinkTierConfig = preload("sink_tier_config.gd")
+const SinkPoweredDurationConfig = preload("sink_powered_duration_config.gd")
+const SinkRunTimingPolicy = preload("sink_run_timing_policy.gd")
 const SimRandom = preload("../sim_random.gd")
 
 ## New UNASSIGNED demand after powered timer expires (gameplay only).
@@ -29,13 +31,18 @@ signal sink_activated(sink_node_id: int)
 signal sink_visual_tier_upgraded(sink_node_id: int, old_tier: int, new_tier: int)
 
 const NOT_FOUND_ID: int = -1
+const MIN_PHASE_MULTIPLIER: float = 0.01
 
 var timing := SinkTimingConfig.new()
 var tier_config: SinkTierConfig = SinkTierConfig.default_config()
+var run_timing_policy = null
 var random: SimRandom = SimRandom.new()
 var paused: bool = false
 var time_scale: float = 1.0
 var run_grace_active: bool = false
+
+var _phase_powered_duration_multiplier: float = 1.0
+var _phase_request_deadline_multiplier: float = 1.0
 
 var _level_sim = null
 var _sim_time: float = 0.0
@@ -83,24 +90,60 @@ func register_sink(
 	elif start_state == SinkState.State.UNPOWERED:
 		runtime.state = SinkState.State.UNPOWERED
 		runtime.powered_remaining = 0.0
+	elif bool(registration_options.get("is_starting_sink", false)):
+		var demand_delay: float = float(registration_options.get("initial_demand_delay", 0.0))
+		var first_deadline: float = float(registration_options.get("initial_request_deadline", -1.0))
+		runtime.awaiting_first_demand = true
+		runtime.pending_first_request_deadline = first_deadline
+		runtime.state = SinkState.State.UNPOWERED
+		runtime.powered_remaining = 0.0
+		runtime.grace_remaining = maxf(0.0, demand_delay)
+		if demand_delay <= 0.0:
+			_activate_starting_first_demand(runtime)
 	elif bool(registration_options.get("start_demanding_on_run_start", false)):
+		# Legacy test hook: immediate demand once run grace activates.
 		runtime.state = SinkState.State.UNPOWERED
 		runtime.powered_remaining = 0.0
 		runtime.start_demanding_on_run_start = true
 	else:
-		runtime.state = SinkState.State.POWERED
-		if initial_powered_duration >= 0.0:
-			runtime.powered_remaining = initial_powered_duration
-		else:
-			runtime.powered_remaining = random.jittered_duration(
+		var duration: float = initial_powered_duration
+		if duration < 0.0:
+			duration = random.jittered_duration(
 				timing.powered_duration,
 				timing.initial_duration_jitter_fraction,
 			)
-		runtime.demand_cycle_required_power = _required_power(runtime)
-		runtime.received_power = runtime.demand_cycle_required_power
-		runtime.powered_duration_total = runtime.powered_remaining
+		_enter_initial_powered_state(runtime, _apply_phase_powered_multiplier(duration))
 	_sink_states[sink_node_id] = runtime
 	sink_runtime_changed.emit(sink_node_id)
+
+
+func configure_run_timing_policy(policy = null) -> void:
+	run_timing_policy = policy.duplicate_policy() if policy != null else SinkRunTimingPolicy.new()
+
+
+func _ensure_run_timing_policy() -> void:
+	if run_timing_policy == null:
+		run_timing_policy = SinkRunTimingPolicy.new()
+
+
+func set_phase_demand_multipliers(
+	powered_duration_multiplier: float,
+	request_deadline_multiplier: float,
+) -> void:
+	_phase_powered_duration_multiplier = maxf(MIN_PHASE_MULTIPLIER, powered_duration_multiplier)
+	_phase_request_deadline_multiplier = maxf(MIN_PHASE_MULTIPLIER, request_deadline_multiplier)
+
+
+func reset_phase_demand_multipliers() -> void:
+	_phase_powered_duration_multiplier = 1.0
+	_phase_request_deadline_multiplier = 1.0
+
+
+func get_phase_demand_multipliers() -> Dictionary:
+	return {
+		"powered_duration_multiplier": _phase_powered_duration_multiplier,
+		"request_deadline_multiplier": _phase_request_deadline_multiplier,
+	}
 
 
 func set_run_grace_active(active: bool) -> void:
@@ -117,17 +160,19 @@ func set_run_grace_active(active: bool) -> void:
 		_begin_demand_cycle(runtime)
 
 
-func activate_sink_after_spawn(sink_node_id: int, initial_powered_duration: float = -1.0) -> void:
+func activate_sink_after_spawn(sink_node_id: int, first_request_deadline: float = -1.0) -> void:
 	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
 	if runtime == null:
 		return
 	if runtime.state != SinkState.State.SPAWN_ANIMATING:
 		return
-	if initial_powered_duration >= 0.0:
-		runtime.pending_powered_duration = initial_powered_duration
-	runtime.powered_remaining = 0.0
 	runtime.spawn_animation_complete = true
-	_begin_demand_cycle(runtime)
+	if first_request_deadline < 0.0:
+		first_request_deadline = _resolve_dynamic_first_request_deadline()
+	_begin_demand_cycle_with_deadline(
+		runtime,
+		_apply_phase_request_deadline_multiplier(first_request_deadline),
+	)
 	sink_activated.emit(sink_node_id)
 
 
@@ -164,6 +209,19 @@ func get_dead_sink_count() -> int:
 		if runtime.state == SinkState.State.FAILED:
 			count += 1
 	return count
+
+
+func get_failure_life_loss() -> int:
+	var total: int = 0
+	for sink_node_id in _sink_states.keys():
+		var runtime: SinkRuntimeState = _sink_states[sink_node_id]
+		if runtime.state != SinkState.State.FAILED:
+			continue
+		var cost: int = runtime.failure_life_cost
+		if cost <= 0:
+			cost = _required_power(runtime)
+		total += cost
+	return total
 
 
 func get_runtime_state(sink_node_id: int) -> SinkRuntimeState:
@@ -212,11 +270,7 @@ func is_demand_slot_filled(sink_node_id: int, slot_index: int) -> bool:
 	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
 	if runtime == null:
 		return false
-	for request_id in runtime.pending_request_ids:
-		var request: DemandRequest = _requests.get(request_id)
-		if request != null and request.slot_index == slot_index:
-			return false
-	return slot_index < runtime.received_power
+	return slot_index >= 0 and slot_index < runtime.received_power
 
 
 func get_powered_progress_ratio(sink_node_id: int) -> float:
@@ -241,10 +295,16 @@ func get_failure_progress_ratio(sink_node_id: int) -> float:
 
 
 func get_failure_remaining_ratio(sink_node_id: int) -> float:
-	if timing.failure_countdown <= 0.0:
+	var runtime: SinkRuntimeState = _sink_states.get(sink_node_id)
+	if runtime == null:
 		return 1.0
-	var remaining: float = get_failure_remaining_for_sink(sink_node_id)
-	return clampf(remaining / timing.failure_countdown, 0.0, 1.0)
+	var total: float = runtime.active_failure_deadline_duration
+	if total <= 0.0:
+		total = timing.failure_countdown
+	if total <= 0.0:
+		return 1.0
+	var remaining: float = maxf(0.0, runtime.failure_deadline_sim_time - _sim_time)
+	return clampf(remaining / total, 0.0, 1.0)
 
 
 func configure(level_simulation, tier_config_resource: SinkTierConfig = null) -> void:
@@ -487,6 +547,14 @@ func _advance_sink(sink_node_id: int, delta: float) -> void:
 
 
 func _advance_unpowered(runtime: SinkRuntimeState, delta: float) -> void:
+	if runtime.awaiting_first_demand:
+		if runtime.grace_remaining > 0.0:
+			runtime.grace_remaining -= delta
+			if runtime.grace_remaining > 0.0:
+				return
+			runtime.grace_remaining = 0.0
+		_activate_starting_first_demand(runtime)
+		return
 	if runtime.grace_remaining > 0.0:
 		if not run_grace_active:
 			return
@@ -500,11 +568,7 @@ func _advance_unpowered(runtime: SinkRuntimeState, delta: float) -> void:
 			timing.powered_duration,
 			timing.initial_duration_jitter_fraction,
 		)
-	runtime.powered_remaining = duration
-	runtime.powered_duration_total = duration
-	runtime.demand_cycle_required_power = _required_power(runtime)
-	runtime.received_power = runtime.demand_cycle_required_power
-	_set_sink_state(runtime, SinkState.State.POWERED)
+	_enter_initial_powered_state(runtime, _apply_phase_powered_multiplier(duration))
 
 
 func _advance_powered(runtime: SinkRuntimeState, delta: float) -> void:
@@ -521,24 +585,35 @@ func _advance_requesting(runtime: SinkRuntimeState, _delta: float) -> void:
 	if runtime.pending_request_ids.is_empty():
 		return
 	var remaining: float = get_failure_remaining_for_sink(runtime.sink_node_id)
-	if remaining <= timing.critical_threshold and runtime.state == SinkState.State.REQUESTING:
+	var remaining_ratio: float = get_failure_remaining_ratio(runtime.sink_node_id)
+	var critical_fraction: float = _critical_threshold_fraction()
+	if runtime.state == SinkState.State.REQUESTING and remaining_ratio <= critical_fraction:
 		_set_sink_state(runtime, SinkState.State.CRITICAL)
 		var primary_id: int = runtime.pending_request_ids[0]
 		DemandLog.sink_critical(runtime.sink_node_id, primary_id, remaining)
 		sink_entered_critical.emit(runtime.sink_node_id, primary_id, remaining)
+	elif runtime.state == SinkState.State.CRITICAL and remaining_ratio > critical_fraction:
+		_set_sink_state(runtime, SinkState.State.REQUESTING)
 	if _sim_time < runtime.failure_deadline_sim_time:
 		return
 	_fail_sink(runtime)
 
 
 func _begin_demand_cycle(runtime: SinkRuntimeState) -> void:
+	var failure_duration: float = timing.failure_countdown * _phase_request_deadline_multiplier
+	_begin_demand_cycle_with_deadline(runtime, failure_duration)
+
+
+func _begin_demand_cycle_with_deadline(runtime: SinkRuntimeState, failure_duration: float) -> void:
 	if runtime.state == SinkState.State.FAILED:
 		return
 	if not runtime.pending_request_ids.is_empty():
 		return
 	runtime.received_power = 0
 	runtime.demand_cycle_required_power = _required_power(runtime)
-	runtime.failure_deadline_sim_time = _sim_time + timing.failure_countdown
+	var deadline_duration: float = maxf(0.1, failure_duration)
+	runtime.active_failure_deadline_duration = deadline_duration
+	runtime.failure_deadline_sim_time = _sim_time + deadline_duration
 	for slot_index in range(runtime.demand_cycle_required_power):
 		var request: DemandRequest = _create_single_request(runtime, slot_index)
 		runtime.pending_request_ids.append(request.request_id)
@@ -625,7 +700,10 @@ func _try_upgrade_visual_tier(runtime: SinkRuntimeState) -> void:
 
 
 func _required_power(runtime: SinkRuntimeState) -> int:
-	return clampi(runtime.visual_tier, 1, tier_config.max_visual_tier)
+	var max_tier: int = 3
+	if tier_config != null:
+		max_tier = maxi(1, tier_config.max_visual_tier)
+	return clampi(runtime.visual_tier, 1, max_tier)
 
 
 func _sync_active_request_id(runtime: SinkRuntimeState) -> void:
@@ -663,22 +741,93 @@ func _fail_sink(runtime: SinkRuntimeState) -> void:
 		pending_request.assigned_packet_id = NOT_FOUND_ID
 	runtime.pending_request_ids.clear()
 	_sync_active_request_id(runtime)
+	runtime.failure_life_cost = _required_power(runtime)
 	_set_sink_state(runtime, SinkState.State.FAILED)
 	DemandLog.sink_failed(runtime.sink_node_id, primary_id)
 	sink_failed.emit(runtime.sink_node_id, primary_id)
 
 
 func _powered_duration_for_runtime(runtime: SinkRuntimeState) -> float:
-	var duration: float = tier_config.get_powered_duration(runtime.visual_tier)
+	var duration: float = SinkPoweredDurationConfig.base_duration_for_tier(runtime.required_energy_tier)
 	if _level_sim != null and "upgrade_service" in _level_sim and _level_sim.upgrade_service != null and _level_sim.upgrade_service.modifiers != null:
 		duration *= _level_sim.upgrade_service.modifiers.get_tier_powered_duration_multiplier(
 			runtime.required_energy_tier
 		)
-	return duration
+	return _apply_phase_powered_multiplier(duration)
+
+
+func _enter_initial_powered_state(runtime: SinkRuntimeState, duration: float) -> void:
+	runtime.powered_remaining = duration
+	runtime.powered_duration_total = duration
+	runtime.demand_cycle_required_power = _required_power(runtime)
+	runtime.received_power = runtime.demand_cycle_required_power
+	_set_sink_state(runtime, SinkState.State.POWERED)
+
+
+func _resolve_starting_initial_powered_duration(configured_duration: float) -> float:
+	_ensure_run_timing_policy()
+	var base_duration: float
+	if configured_duration > 0.0:
+		base_duration = configured_duration
+	elif run_timing_policy.starting_sink_grace_period > 0.0:
+		base_duration = run_timing_policy.starting_sink_grace_period
+	else:
+		base_duration = random.jittered_duration(
+			timing.powered_duration,
+			timing.initial_duration_jitter_fraction,
+		)
+	return _apply_phase_powered_multiplier(base_duration)
+
+
+func _resolve_dynamic_initial_powered_duration(override_duration: float) -> float:
+	_ensure_run_timing_policy()
+	var base_duration: float
+	if override_duration > 0.0:
+		base_duration = override_duration
+	elif run_timing_policy.dynamic_sink_initial_powered_duration > 0.0:
+		base_duration = run_timing_policy.dynamic_sink_initial_powered_duration
+	else:
+		base_duration = timing.powered_duration
+	return _apply_phase_powered_multiplier(base_duration)
+
+
+func _resolve_starting_first_request_deadline() -> float:
+	_ensure_run_timing_policy()
+	if run_timing_policy.starting_sink_first_request_deadline > 0.0:
+		return run_timing_policy.starting_sink_first_request_deadline
+	return timing.failure_countdown
+
+
+func _resolve_dynamic_first_request_deadline() -> float:
+	_ensure_run_timing_policy()
+	if run_timing_policy.dynamic_sink_first_request_deadline > 0.0:
+		return run_timing_policy.dynamic_sink_first_request_deadline
+	return timing.failure_countdown
+
+
+func _activate_starting_first_demand(runtime: SinkRuntimeState) -> void:
+	if not runtime.awaiting_first_demand:
+		return
+	var deadline: float = runtime.pending_first_request_deadline
+	if deadline < 0.0:
+		deadline = _resolve_starting_first_request_deadline()
+	runtime.awaiting_first_demand = false
+	_begin_demand_cycle_with_deadline(
+		runtime,
+		_apply_phase_request_deadline_multiplier(deadline),
+	)
+
+
+func _apply_phase_request_deadline_multiplier(base_duration: float) -> float:
+	return base_duration * _phase_request_deadline_multiplier
+
+
+func _apply_phase_powered_multiplier(base_duration: float) -> float:
+	return base_duration * _phase_powered_duration_multiplier
 
 
 func _powered_duration_for_delivery(tier: int) -> float:
-	var duration: float = timing.powered_duration
+	var duration: float = SinkPoweredDurationConfig.base_duration_for_tier(tier)
 	if _level_sim != null and "upgrade_service" in _level_sim and _level_sim.upgrade_service != null and _level_sim.upgrade_service.modifiers != null:
 		duration *= _level_sim.upgrade_service.modifiers.get_tier_powered_duration_multiplier(tier)
 	return duration
@@ -718,6 +867,8 @@ func reset_for_run() -> void:
 	_active_request_by_sink.clear()
 	paused = false
 	run_grace_active = false
+	run_timing_policy = SinkRunTimingPolicy.new()
+	reset_phase_demand_multipliers()
 
 
 func runtime_to_dictionary(sink_node_id: int) -> Dictionary:
@@ -740,7 +891,9 @@ func runtime_to_dictionary(sink_node_id: int) -> Dictionary:
 		"demand_cycle_required_power": runtime.demand_cycle_required_power,
 		"pending_request_ids": runtime.pending_request_ids.duplicate(),
 		"failure_deadline_sim_time": runtime.failure_deadline_sim_time,
+		"active_failure_deadline_duration": runtime.active_failure_deadline_duration,
 		"powered_duration_total": runtime.powered_duration_total,
+		"failure_life_cost": runtime.failure_life_cost,
 	}
 
 
@@ -767,10 +920,66 @@ func load_runtime_from_dictionary(data: Dictionary) -> void:
 	for pending_id in pending_raw:
 		runtime.pending_request_ids.append(int(pending_id))
 	runtime.failure_deadline_sim_time = float(data.get("failure_deadline_sim_time", 0.0))
+	runtime.active_failure_deadline_duration = float(data.get("active_failure_deadline_duration", 0.0))
 	runtime.powered_duration_total = float(data.get("powered_duration_total", 0.0))
+	runtime.failure_life_cost = int(data.get("failure_life_cost", 0))
 	runtime.active_request_id = (
 		runtime.pending_request_ids[0]
 		if not runtime.pending_request_ids.is_empty()
 		else int(data.get("active_request_id", NOT_FOUND_ID))
 	)
 	_sink_states[sink_node_id] = runtime
+
+
+func restore_snapshot(data: Dictionary) -> void:
+	_sim_time = float(data.get("sim_time", 0.0))
+	_next_request_id = maxi(1, int(data.get("next_request_id", 1)))
+	run_grace_active = bool(data.get("run_grace_active", false))
+	_phase_powered_duration_multiplier = float(data.get("phase_powered_duration_multiplier", 1.0))
+	_phase_request_deadline_multiplier = float(data.get("phase_request_deadline_multiplier", 1.0))
+	for runtime_data in data.get("runtimes", []):
+		if typeof(runtime_data) != TYPE_DICTIONARY:
+			continue
+		load_runtime_from_dictionary(runtime_data)
+		var runtime: SinkRuntimeState = _sink_states.get(int(runtime_data.get("sink_node_id", -1)))
+		if runtime != null:
+			runtime.awaiting_first_demand = bool(runtime_data.get("awaiting_first_demand", false))
+			runtime.pending_first_request_deadline = float(
+				runtime_data.get("pending_first_request_deadline", -1.0)
+			)
+	_requests.clear()
+	_request_history.clear()
+	_active_request_by_sink.clear()
+	for request_data in data.get("requests", []):
+		if typeof(request_data) != TYPE_DICTIONARY:
+			continue
+		var request := DemandRequest.new()
+		request.request_id = int(request_data.get("request_id", -1))
+		request.sink_node_id = int(request_data.get("sink_node_id", -1))
+		request.required_energy_tier = int(request_data.get("required_energy_tier", 1))
+		request.created_at_sim_time = float(request_data.get("created_at_sim_time", 0.0))
+		request.failure_deadline_sim_time = float(request_data.get("failure_deadline_sim_time", 0.0))
+		request.state = int(request_data.get("state", DemandRequestState.State.UNASSIGNED))
+		request.assigned_route_id = int(request_data.get("assigned_route_id", -1))
+		request.assigned_generator_node_id = int(request_data.get("assigned_generator_node_id", -1))
+		request.assigned_packet_id = int(request_data.get("assigned_packet_id", -1))
+		request.delivered_energy_tier = int(request_data.get("delivered_energy_tier", -1))
+		request.slot_index = int(request_data.get("slot_index", 0))
+		if request.request_id <= 0:
+			continue
+		_requests[request.request_id] = request
+		_next_request_id = maxi(_next_request_id, request.request_id + 1)
+	for history_id in data.get("request_history", []):
+		_request_history.append(int(history_id))
+	for sink_node_id in _sink_states.keys():
+		var runtime: SinkRuntimeState = _sink_states[sink_node_id]
+		if runtime != null and runtime.active_request_id > 0:
+			_active_request_by_sink[int(sink_node_id)] = runtime.active_request_id
+
+
+func _critical_threshold_fraction() -> float:
+	if timing.critical_threshold_fraction > 0.0:
+		return clampf(timing.critical_threshold_fraction, 0.0, 1.0)
+	if timing.failure_countdown <= 0.0:
+		return 0.33
+	return clampf(timing.critical_threshold / timing.failure_countdown, 0.0, 1.0)

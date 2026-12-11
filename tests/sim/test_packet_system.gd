@@ -1,8 +1,7 @@
 extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
-const FIXED_STEP: float = 1.0 / 60.0
-const MIN_SPACING: float = 0.5
+const SimTestFactory = preload("res://tests/sim/sim_test_factory.gd")
 
 var _runner: TestSuiteRunner
 
@@ -68,33 +67,11 @@ func _load_scripts() -> void:
 
 
 func _harness(slot_count: int = 1):
-	var graph = GridGraph.new()
-	var generators = GeneratorRegistry.new()
-	var sinks = SinkSystem.new()
-	var sim = {
-		"graph": graph,
-		"generators": generators,
-		"sinks": sinks,
-		"binding": null,
-		"placement": null,
-	}
-	var generator_system = GeneratorSystem.new()
-	generator_system.configure(sim)
-	sim["generator_system"] = generator_system
-	var dispatcher = DemandDispatcherScript.new()
-	dispatcher.configure(sim)
-	sim["dispatcher"] = dispatcher
-	var packet_system = PacketSystemScript.new()
-	packet_system.configure(sim)
-	sim["packet_system"] = packet_system
-	return sim
+	return SimTestFactory.make_packet_sim()
 
 
 func _path(cells: Array) -> Array[Vector3i]:
-	var out: Array[Vector3i] = []
-	for cell in cells:
-		out.append(cell)
-	return out
+	return SimTestFactory.typed_path(cells)
 
 
 func _grid_to_world(cell: Vector3i) -> Vector2:
@@ -102,44 +79,27 @@ func _grid_to_world(cell: Vector3i) -> Vector2:
 
 
 func _add_edge(graph, from_id: int, to_id: int, cells: Array) -> int:
-	return graph.add_edge(from_id, to_id, _path(cells)).edge_id
+	return SimTestFactory.add_edge(graph, from_id, to_id, cells)
 
 
 func _connect(sim, gen_cell: Vector3i, sink_cell: Vector3i, slot_count: int = 1) -> Dictionary:
-	var gen = sim.graph.add_node(GraphNodeKind.Kind.GENERATOR, gen_cell)
-	var sink = sim.graph.add_node(GraphNodeKind.Kind.SINK, sink_cell)
-	_add_edge(
-		sim.graph,
-		gen.node_id,
-		sink.node_id,
-		[gen_cell, Vector3i((gen_cell.x + sink_cell.x) / 2, gen_cell.y, 0), sink_cell],
-	)
-	sim.generators.register_generator(gen.node_id, EnergyTier.all_tiers(), true, slot_count)
-	sim.generator_system.on_generator_registered(gen.node_id, slot_count)
-	return {"gen": gen, "sink": sink}
+	return SimTestFactory.connect_gen_sink(sim, gen_cell, sink_cell, slot_count)
 
 
 func _make_request(sim, sink_id: int, tier: int = 1) -> int:
-	sim.sinks.register_sink(sink_id, tier, 0.1)
-	sim.sinks.advance(0.2)
-	return sim.sinks.get_active_request_id(sink_id)
+	return SimTestFactory.make_request(sim, sink_id, tier)
 
 
 func _tick(sim, seconds: float) -> void:
-	sim.sinks.advance(seconds)
-	sim.dispatcher.advance(seconds)
-	sim.generator_system.advance(seconds)
-	sim.packet_system.advance(seconds)
+	SimTestFactory.tick_with_packets(sim, seconds)
 
 
 func _tick_no_packets(sim, seconds: float) -> void:
-	sim.sinks.advance(seconds)
-	sim.dispatcher.advance(seconds)
-	sim.generator_system.advance(seconds)
+	SimTestFactory.tick(sim, seconds)
 
 
 func _tick_one_packet_step(sim) -> void:
-	sim.packet_system.advance(FIXED_STEP)
+	SimTestFactory.tick_packet_step(sim)
 
 
 func _reserve(sim, sink_id: int, tier: int = 1) -> int:
@@ -254,7 +214,7 @@ func _run_movement_tests() -> void:
 		var n = _connect(sim, Vector3i(0, 0, 0), Vector3i(4, 0, 0))
 		var request_id := _reserve(sim, n.sink.node_id, 1)
 		_release_packet(sim, request_id)
-		var tier1_speed: float = MovementConfig.speed_cells_per_second(1) * FIXED_STEP
+		var tier1_speed: float = MovementConfig.speed_cells_per_second(1) * SimTestFactory.packet_fixed_step()
 		var before: float = sim.packet_system.get_packet_for_request(request_id).get_edge_progress()
 		_tick_one_packet_step(sim)
 		var after_t1: float = sim.packet_system.get_packet_for_request(request_id).get_edge_progress()
@@ -304,16 +264,16 @@ func _run_movement_tests() -> void:
 			var occ = spacing_sim.packet_system.get_edge_occupancy(edge_id)
 			_runner.assert_true(occ != null and occ.packet_ids.size() >= 2, "P22 two on edge")
 			var gap: float = absf(p_a.get_edge_progress() - p_b.get_edge_progress())
-			_runner.assert_true(gap >= MIN_SPACING - 0.01, "P22 spacing")
+			_runner.assert_true(gap >= SimTestFactory.packet_min_spacing() - 0.01, "P22 spacing")
 
 		var overflow = _harness()
 		var ov = _connect(overflow, Vector3i(0, 0, 0), Vector3i(1, 0, 0))
 		var req_ov := _reserve(overflow, ov.sink.node_id, 1)
 		_release_packet(overflow, req_ov)
 		var speed: float = MovementConfig.speed_cells_per_second(1)
-		var steps_to_end: int = int(ceil(1.0 / (speed * FIXED_STEP))) + 1
+		var steps_to_end: int = int(ceil(1.0 / (speed * SimTestFactory.packet_fixed_step()))) + 1
 		for _i in range(steps_to_end):
-			_tick(overflow, FIXED_STEP)
+			_tick(overflow, SimTestFactory.packet_fixed_step())
 		var pkt = overflow.packet_system.get_packet_for_request(req_ov)
 		_runner.assert_not_null(pkt, "P16 packet exists")
 		if pkt != null:
@@ -332,7 +292,7 @@ func _run_movement_tests() -> void:
 		var fb = _connect(fixed_b, Vector3i(0, 0, 0), Vector3i(4, 0, 0))
 		var req_fb := _reserve(fixed_b, fb.sink.node_id, 1)
 		_release_packet(fixed_b, req_fb)
-		_tick(fixed_b, FIXED_STEP)
+		_tick(fixed_b, SimTestFactory.packet_fixed_step())
 		var prog_b: float = fixed_b.packet_system.get_packet_for_request(req_fb).get_edge_progress()
 		_runner.assert_eq(prog_a_drained, prog_b, "P27 equal sim time")
 
@@ -340,7 +300,7 @@ func _run_movement_tests() -> void:
 		var c = _connect(carry, Vector3i(0, 0, 0), Vector3i(4, 0, 0))
 		var req_c := _reserve(carry, c.sink.node_id, 1)
 		_release_packet(carry, req_c)
-		_tick(carry, FIXED_STEP * 0.25)
+		_tick(carry, SimTestFactory.packet_fixed_step() * 0.25)
 		var acc_after: float = carry.packet_system.get_fixed_step_accumulator()
 		_runner.assert_true(acc_after > 0.0, "P28 carries leftover")
 
@@ -371,7 +331,7 @@ func _run_delivery_tests() -> void:
 		var request_id := _reserve(sim, n.sink.node_id, 1)
 		_release_packet(sim, request_id)
 		for _i in range(260):
-			_tick(sim, FIXED_STEP)
+			_tick(sim, SimTestFactory.packet_fixed_step())
 		_runner.assert_eq(sim.sinks.get_request(request_id).state, DemandRequestState.State.DELIVERED, "P33 delivered")
 		_runner.assert_eq(
 			sim.sinks.get_runtime_state(n.sink.node_id).state,
@@ -390,7 +350,7 @@ func _run_failure_tests() -> void:
 		var request_id := _reserve(sim, n.sink.node_id, 1)
 		_release_packet(sim, request_id)
 		sim.sinks.advance(sim.sinks.timing.failure_countdown + 1.0)
-		_tick(sim, FIXED_STEP)
+		_tick(sim, SimTestFactory.packet_fixed_step())
 		_runner.assert_eq(sim.sinks.get_request(request_id).state, DemandRequestState.State.FAILED, "P38 failed terminal")
 		_runner.assert_null(sim.packet_system.get_packet_for_request(request_id), "P37 packet destroyed")
 
@@ -455,7 +415,7 @@ func _run_misc_tests() -> void:
 		var req := _reserve(visual_sim, n.sink.node_id, 1)
 		var packet_id := _release_packet(visual_sim, req)
 		visual_sim.packet_system._binding.remove_visual(packet_id)
-		_tick(visual_sim, FIXED_STEP)
+		_tick(visual_sim, SimTestFactory.packet_fixed_step())
 		_runner.assert_not_null(visual_sim.packet_system.get_packet_for_request(req), "P46 visual loss ok")
 
 		var power_path := ProjectSettings.globalize_path("res://scenes/Entities/power/power.gd")

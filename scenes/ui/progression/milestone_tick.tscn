@@ -1,16 +1,16 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://chv88xwho6wm8"]
 
-[ext_resource type="Script" path="res://scenes/ui/progression/milestone_tick.gd" id="1"]
+[ext_resource type="Script" uid="uid://ppv7c0p33pqr" path="res://scenes/ui/progression/milestone_tick.gd" id="1"]
 
-[node name="MilestoneTick" type="Control"]
+[node name="MilestoneTick" type="Control" unique_id=829983363]
 custom_minimum_size = Vector2(8, 24)
 layout_mode = 3
 anchors_preset = 0
 script = ExtResource("1")
 
-[node name="Line" type="ColorRect" parent="."]
+[node name="Line" type="ColorRect" parent="." unique_id=1068539514]
+layout_mode = 0
 offset_left = -1.0
 offset_top = -10.0
 offset_right = 1.0
-offset_bottom = 0.0
 color = Color(0.45, 0.45, 0.5, 0.8)

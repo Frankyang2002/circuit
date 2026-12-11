@@ -1,7 +1,6 @@
 extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
-const LevelRegistry = preload("res://scripts/level/level_registry.gd")
 const LevelPresets = preload("res://scripts/level/level_presets.gd")
 const LevelValidator = preload("res://scripts/level/level_validator.gd")
 const LevelRunBuilder = preload("res://scripts/level/level_run_builder.gd")
@@ -35,7 +34,7 @@ func _result() -> Dictionary:
 
 func _run_registry_tests() -> void:
 	_runner.run_case("level_select_displays_registered_levels", func() -> void:
-		var levels := LevelRegistry.get_all_levels()
+		var levels := LevelPresets.get_all_levels()
 		_runner.assert_true(levels.size() >= 3, "LS1 at least three levels")
 		_runner.assert_eq(levels[0].level_id, &"first_connection", "LS2 first level id")
 	)
@@ -91,8 +90,16 @@ func _run_phase_tests() -> void:
 		var bootstrap := RunBootstrap.from_level(LevelPresets.first_connection())
 		bootstrap.apply_phase(0)
 		_runner.assert_true(
+			bootstrap.allowed_upgrade_ids.has(&"minor_tier_production_t1"),
+			"LS14 phase 1 production in pool",
+		)
+		_runner.assert_true(
+			bootstrap.allowed_upgrade_ids.has(&"minor_tier_duration_t1"),
+			"LS14 phase 1 duration in pool",
+		)
+		_runner.assert_false(
 			bootstrap.allowed_upgrade_ids.has(&"minor_tier_packet_speed_t1"),
-			"LS14 phase 1 upgrade pool",
+			"LS14 chapter 1 has no packet speed",
 		)
 	)
 

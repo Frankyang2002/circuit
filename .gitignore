@@ -1,3 +1,16 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+
+# Generated editor / test output
+*.tmp
+*.log
+test_*.txt
+*_out.txt
+*_err.txt
+*_results.txt
+tests/*.log
+tests/*.txt
+
+
+test_focused_out.txt

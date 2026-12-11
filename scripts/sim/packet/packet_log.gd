@@ -2,6 +2,7 @@ extends RefCounted
 class_name PacketLog
 
 const EnergyTier = preload("../energy/energy_tier.gd")
+const BugReportLogger = preload("../../debug/bug_report_logger.gd")
 
 
 static func packet_released(
@@ -51,4 +52,8 @@ static func packet_destroyed(packet_id: int, request_id: int, reason: String) ->
 	print(
 		"[PacketDestroyed] packet=%d request=%d reason=%s"
 		% [packet_id, request_id, reason]
+	)
+	BugReportLogger.record_event(
+		"PacketDestroyed",
+		"packet=%d request=%d reason=%s" % [packet_id, request_id, reason],
 	)

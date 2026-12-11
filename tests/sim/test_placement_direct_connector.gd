@@ -1,6 +1,7 @@
 extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
+const SimTestFactory = preload("res://tests/sim/sim_test_factory.gd")
 
 var _runner: TestSuiteRunner
 
@@ -50,14 +51,7 @@ func _load_scripts() -> void:
 
 
 func _harness(inventory: int = 20):
-	var sim = {
-		"graph": GridGraph.new(),
-		"binding": GridGraphBinding.new(),
-	}
-	sim.placement = PlacementController.new(sim)
-	sim.placement.test_wire_inventory = inventory
-	sim.placement.test_spatial_grid = {}
-	return sim
+	return SimTestFactory.make_placement_sim(inventory)
 
 
 func _world(cell: Vector3i) -> Vector2:

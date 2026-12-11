@@ -4,7 +4,7 @@
 
 ## Progression Cycles
 
-Built in **`ProgressionDefaults.build_default_library()`**:
+Built in **`RewardProgressionConfig.build_library()`**:
 
 | Cycle ID | Super target | Milestones |
 |----------|--------------|------------|
@@ -70,8 +70,8 @@ Uses `UpgradeState.run_seed` (set from run config) and `reward_generation_counte
 
 | Type | Slots (3 choices) |
 |------|-------------------|
-| MINOR | connectivity tag → tier-specific → flexible minor |
-| MAJOR | generator token → transformer pair → generator token |
+| MINOR | connectivity tag → tier-specific / transformer pair → flexible minor |
+| MAJOR | generator token → generator / zone / infrastructure → generator token |
 | SUPER | all non-maxed supers (production speed, packet speed, universal generator) |
 
 ---
@@ -84,18 +84,18 @@ Balance values from **`UpgradeBalanceConfig`**.
 
 | ID | State changed | Application | Runtime reader | Stacking | Cap | Serialized |
 |----|---------------|-------------|------------------|----------|-----|------------|
-| `minor_standard_wire_bundle` | `inventory.standard_wire_length` | `UpgradeApplicationService` WIRE_BUNDLE_STANDARD | `PlacementController._get_wire_inventory` | Repeatable +10 | None | Yes |
+| `minor_standard_wire_bundle` | `inventory.standard_wire_length` | `UpgradeApplicationService` WIRE_BUNDLE_STANDARD | `UpgradeService.get_wire_length_available` | Repeatable +10 | None | Yes |
 | `minor_fast_wire_bundle` | `inventory.fast_wire_length` | WIRE_BUNDLE_FAST (+4) | Placement draft_wire_type=1 | Repeatable | None | Yes |
 | `minor_production_speed_token` | `inventory.production_speed_tokens` | Grant token | `UpgradeService.begin_speed_token_mode` | Repeatable | None | Yes |
 | `minor_tier_duration_t1..t5` | `state.tier_duration_level[tier]` | increment +0.15/tier | `UpgradeModifiers.get_tier_powered_duration_multiplier` → `SinkSystem._powered_duration_for_delivery` | +15%/level | 5 | Yes |
 | `minor_tier_packet_speed_t1..t5` | `state.tier_packet_speed_level[tier]` | increment | `UpgradeModifiers` → `PacketSystem` speed | +15%/level | 5 | Yes |
+| `minor_transformer_pair` | `generic_step_up/down_tokens` | TRANSFORMER_PAIR | `begin_transformer_placement` | Repeatable pair grant | None | Yes |
 
 ### Major upgrades
 
 | ID | State changed | Application | Runtime reader | Stacking | Cap | Serialized |
 |----|---------------|-------------|------------------|----------|-----|------------|
 | `major_generator_t1..t5` | `inventory.generator_tokens_by_tier` | GENERATOR_TOKEN | `UpgradeService.begin_generator_placement` | Repeatable | None | Yes |
-| `major_transformer_pair` | `generic_step_up/down_tokens` | TRANSFORMER_PAIR | `begin_transformer_placement` | Repeatable pair grant | None | Yes |
 
 ### Super upgrades
 
@@ -122,7 +122,7 @@ Starting run generator and `super_universal_generator` reward use the same **`Po
 
 ```mermaid
 flowchart TD
-    A[delivery_completed] --> B[total_progress += tier]
+    A[delivery_completed] --> B[total_progress += 1]
     B --> C{crossed milestones?}
     C -->|yes| D[enqueue RewardQueueEntry]
     D --> E[capture SimulationPauseSnapshot]

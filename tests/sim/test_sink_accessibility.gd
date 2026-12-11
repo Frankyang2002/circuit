@@ -127,16 +127,26 @@ func _run_accessibility_tests() -> void:
 		_runner.assert_false(validator.is_valid_sink_spawn(Vector3i(0, 4, 0)), "SA7 isolates victim sink")
 	)
 
-	_runner.run_case("spawn_finder_uses_accessibility", func() -> void:
-		var ctx = _sim_with_sinks([
-			Vector3i(0, 5, 0),
-			Vector3i(-1, 5, 0),
-			Vector3i(1, 5, 0),
-			Vector3i(0, 6, 0),
-		])
+	_runner.run_case("spawn_finder_allows_unpathed_occupiable_cell", func() -> void:
+		var ctx = _sim_with_sinks([])
 		var finder = SpawnPositionFinder.new()
-		finder.configure(ctx.sim, config, 9, 5)
-		_runner.assert_false(finder.is_valid_spawn_cell(Vector3i(0, 4, 0)), "SA8 finder rejects inaccessible")
+		finder.configure(ctx.sim, config, 5, 3)
+		var walled := Vector3i(4, 2, 0)
+		var extra_blocked: Dictionary = {}
+		for x in range(-5, 6):
+			for y in range(-3, 4):
+				var cell := Vector3i(x, y, 0)
+				if cell == Vector3i(0, 0, 0) or cell == walled:
+					continue
+				extra_blocked[cell] = true
+		_runner.assert_true(
+			finder.is_valid_spawn_cell(walled, {}, extra_blocked),
+			"SA8 occupancy valid behind wall",
+		)
+		_runner.assert_false(
+			finder._has_potential_generator_path(walled, {}, extra_blocked, 1),
+			"SA8 walled cell is not reachable from generator",
+		)
 	)
 
 

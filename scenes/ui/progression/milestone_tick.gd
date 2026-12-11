@@ -14,6 +14,7 @@ enum TickState {
 
 var reward_type: int = RewardType.Type.MINOR
 var tick_state: TickState = TickState.UPCOMING
+var marker_kind: String = "reward"
 
 
 func _ready() -> void:
@@ -24,12 +25,15 @@ func _ready() -> void:
 	_apply_style()
 
 
-func configure(new_reward_type: int, state: String) -> void:
+func configure(new_reward_type: int, state: String, kind: String = "reward") -> void:
 	reward_type = new_reward_type
+	marker_kind = kind
 	match state:
 		"CLAIMED":
 			tick_state = TickState.CLAIMED
-		"PENDING", "CROSSED":
+		"CROSSED":
+			tick_state = TickState.CROSSED
+		"PENDING":
 			tick_state = TickState.PENDING
 		_:
 			tick_state = TickState.UPCOMING
@@ -41,23 +45,33 @@ func _apply_style() -> void:
 		return
 	var height: float = 10.0
 	var width: float = 2.0
-	match reward_type:
-		RewardType.Type.MAJOR:
-			height = 16.0
-			width = 4.0
-		RewardType.Type.SUPER:
-			height = 22.0
-			width = 6.0
+	var color: Color = Color("#8A96A8")
+	if marker_kind == "endpoint":
+		height = 18.0
+		width = 5.0
+		if reward_type == RewardType.Type.SUPER:
+			color = Color("#C44A4A")
+		else:
+			color = Color("#E0C65A")
+	elif marker_kind == "star":
+		height = 14.0
+		width = 3.0
+		color = Color("#E0C65A")
+	match tick_state:
+		TickState.CLAIMED:
+			if marker_kind == "endpoint":
+				color = color.lightened(0.15)
+			elif marker_kind == "star":
+				color = Color("#E0C65A")
+			else:
+				color = Color(0.75, 0.78, 0.82, 0.55)
+		TickState.PENDING:
+			if marker_kind != "endpoint":
+				color = Color("#A5C779")
+		TickState.CROSSED:
+			if marker_kind == "reward":
+				color = Color("#98A6B8")
 	line.custom_minimum_size = Vector2(width, height)
 	line.size = Vector2(width, height)
 	line.position = Vector2(-width * 0.5, -height)
-
-	var color: Color = Color(0.45, 0.45, 0.5, 0.8)
-	match tick_state:
-		TickState.CLAIMED:
-			color = Color(0.95, 0.85, 0.35, 1.0)
-		TickState.PENDING:
-			color = Color(0.55, 0.85, 1.0, 1.0)
-		TickState.CROSSED:
-			color = Color(0.55, 0.85, 1.0, 1.0)
 	line.color = color

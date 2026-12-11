@@ -2,7 +2,7 @@ extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
 const MainMenuScript = preload("res://scripts/menu/main_menu.gd")
-const LevelRegistry = preload("res://scripts/level/level_registry.gd")
+const LevelPresets = preload("res://scripts/level/level_presets.gd")
 
 var _runner: TestSuiteRunner
 
@@ -12,6 +12,7 @@ func run_all() -> Dictionary:
 	_run_menu_enum_tests()
 	_run_submenu_tests()
 	_run_input_guard_tests()
+	_run_font_size_tests()
 	_runner.summary("Main menu tests")
 	return _result()
 
@@ -33,7 +34,7 @@ func _run_menu_enum_tests() -> void:
 
 func _run_submenu_tests() -> void:
 	_runner.run_case("level_registry_non_empty_for_select", func() -> void:
-		var levels := LevelRegistry.get_all_levels()
+		var levels := LevelPresets.get_all_levels()
 		_runner.assert_true(levels.size() >= 1, "MM3 levels available")
 	)
 
@@ -58,6 +59,8 @@ func _run_input_guard_tests() -> void:
 		var menu := MainMenuScript.new()
 		_runner.assert_true(menu.has_method("_on_quit_confirmed"), "MM6 quit handler exists")
 		_runner.assert_true(menu.has_method("_on_quit_canceled"), "MM7 cancel handler exists")
+		_runner.assert_true(menu.has_method("request_application_quit"), "MM7b quit abstraction")
+		_runner.assert_true(menu.has_method("begin_quit_confirm_for_test"), "MM7c power-off helper")
 		menu.free()
 	)
 
@@ -132,8 +135,41 @@ func _run_input_guard_tests() -> void:
 		var order: Dictionary = menu.get_main_menu_draw_order()
 		_runner.assert_lt(int(order.get("fake_layer", 99)), int(order.get("logo_layer", -1)), "MM13 fake below logo")
 		_runner.assert_lt(int(order.get("logo_layer", 99)), int(order.get("menu_layer", -1)), "MM13 logo below menu")
+		_runner.assert_lt(int(order.get("world_canvas_layer", 99)), int(order.get("quit_overlay", -1)), "MM13 world below quit overlay")
+		_runner.assert_lt(int(order.get("quit_overlay", 99)), int(order.get("transition_overlay", -1)), "MM13 quit below card expansion")
+		_runner.assert_lt(int(order.get("transition_overlay", 99)), int(order.get("persistent_ui", -1)), "MM13 cards below persistent UI")
+		_runner.assert_eq(menu.get_item_canvas_layer(menu.title_label), 0, "MM13 title on world canvas")
+		_runner.assert_eq(menu.get_item_canvas_layer(menu.menu_items_root), 0, "MM13 menu buttons on world canvas")
+		_runner.assert_eq(menu.get_item_canvas_layer(menu._card_expansion_layer), 40, "MM13 card expansion overlay")
+		_runner.assert_eq(menu._quit_overlay_layer.layer, 20, "MM13 quit overlay layer")
+		_runner.assert_eq(menu.get_item_canvas_layer(menu._transition_power_layer), 0, "MM13 traveling shapes stay in world")
 		_runner.assert_eq(menu.count_fake_gameplay_layers(), 1, "MM13 one fake network")
 		_runner.assert_not_null(menu.get_menu_world(), "MM13 continuous menu world")
 		_runner.assert_eq(menu.get_menu_state(), 0, "MM13 starts at main menu state")
 		menu.queue_free()
+	)
+
+
+func _run_font_size_tests() -> void:
+	_runner.run_case("main_menu_option_font_size_default", func() -> void:
+		var menu := MainMenuScript.new()
+		_runner.assert_eq(menu.main_menu_option_font_size, 32, "MM14 option font default")
+		_runner.assert_eq(menu.main_menu_back_font_size, 28, "MM15 back font default")
+		menu.free()
+	)
+
+	_runner.run_case("menu_power_item_uses_larger_font", func() -> void:
+		const RunTestContext = preload("res://tests/sim/run_test_context.gd")
+		var tree: SceneTree = RunTestContext.scene_tree
+		if tree == null or tree.root == null:
+			_runner.assert_true(false, "MM16 scene tree")
+			return
+		var item_scene = preload("res://scenes/menu/menu_power_item.tscn")
+		var item = item_scene.instantiate()
+		tree.root.add_child(item)
+		var label: Label = item.get_node("Label")
+		_runner.assert_eq(label.get_theme_font_size("font_size"), 32, "MM16 menu item font")
+		var rect := label.get_rect()
+		_runner.assert_true(rect.size.y >= 24.0, "MM17 label tall enough")
+		item.queue_free()
 	)

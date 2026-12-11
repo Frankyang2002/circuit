@@ -1,6 +1,7 @@
 extends RefCounted
 
 const TestSuiteRunner = preload("res://tests/sim/test_suite_runner.gd")
+const SimTestFactory = preload("res://tests/sim/sim_test_factory.gd")
 
 var _runner: TestSuiteRunner
 
@@ -51,14 +52,7 @@ func _load_scripts() -> void:
 
 
 func _harness():
-	var sim = {
-		"graph": GridGraph.new(),
-		"binding": GridGraphBinding.new(),
-	}
-	sim.placement = PlacementController.new(sim)
-	sim.placement.test_wire_inventory = 20
-	sim.placement.test_spatial_grid = {}
-	return sim
+	return SimTestFactory.make_placement_sim(20)
 
 
 func _run_cycle_typing_tests() -> void:
@@ -201,7 +195,7 @@ func _run_inventory_change_tests() -> void:
 		var sim = _harness()
 		var generator = sim.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
 		var sink = sim.graph.add_node(GraphNodeKind.Kind.SINK, Vector3i(3, 0, 0))
-		var before = sim.placement.test_wire_inventory
+		var before = SimTestFactory.wire_length(sim)
 
 		var rejected = PlacementDraft.new()
 		rejected.is_active = true
@@ -216,7 +210,7 @@ func _run_inventory_change_tests() -> void:
 		var reject_preview = sim.placement.preview_commit(rejected)
 		_runner.assert_result_not_null(reject_preview, "RJ9 reject preview returns result")
 		_runner.assert_false(reject_preview.ok, "RJ9 reject preview not ok")
-		_runner.assert_eq(sim.placement.test_wire_inventory, before, "RJ9 inventory unchanged on reject")
+		_runner.assert_eq(SimTestFactory.wire_length(sim), before, "RJ9 inventory unchanged on reject")
 
 		var draft = PlacementDraft.new()
 		draft.is_active = true
@@ -231,13 +225,13 @@ func _run_inventory_change_tests() -> void:
 		var commit = sim.placement.commit_draft(draft)
 		_runner.assert_result_not_null(commit, "RJ10 commit returns result")
 		_runner.assert_true(commit.ok, "RJ10 commit succeeds")
-		_runner.assert_eq(sim.placement.test_wire_inventory, before - 3, "RJ10 inventory decremented by path length")
+		_runner.assert_eq(SimTestFactory.wire_length(sim), before - 3, "RJ10 inventory decremented by path length")
 
 		var edge_id = commit.edge_id
 		var delete_result = sim.placement.delete_connection_at_cell(Vector3i(1, 0, 0))
 		_runner.assert_result_not_null(delete_result, "RJ11 delete returns result")
 		_runner.assert_true(delete_result.ok, "RJ11 delete succeeds")
-		_runner.assert_eq(sim.placement.test_wire_inventory, before, "RJ11 inventory refunded on delete")
+		_runner.assert_eq(SimTestFactory.wire_length(sim), before, "RJ11 inventory refunded on delete")
 		_runner.assert_eq(delete_result.edge_id, edge_id, "RJ11 deleted edge id tracked")
 	)
 

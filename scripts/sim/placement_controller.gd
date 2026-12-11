@@ -1,5 +1,5 @@
 extends RefCounted
-## Wire placement drafts, graph commits, and visual attachment.
+## Wire placement drafts, graph commits, and visual attachment via WireVisualBinder.
 ## Authoritative for placement transactions; delegates topology to GridGraph + LevelSimulation.
 class_name PlacementController
 
@@ -13,24 +13,47 @@ const GraphNodeKind = preload("graph/graph_node_kind.gd")
 const GraphOpResult = preload("graph/graph_op_result.gd")
 const GridGraph = preload("graph/grid_graph.gd")
 const WirePathGeometry = preload("wire_path_geometry.gd")
-const EdgeDirectConnector = preload("edge_direct_connector.gd")
-const VisualLayers = preload("../visual/visual_layers.gd")
+const WireDirectedSegment = preload("wire_directed_segment.gd")
+const WireVisualBinder = preload("wire_visual_binder.gd")
+const PowerLineDraft = preload("power_line_draft.gd")
+const PowerLinePlacement = preload("power_line_placement.gd")
+const PowerLineCost = preload("power_line_cost.gd")
+const GridGraphEdge = preload("graph/grid_graph_edge.gd")
+const BugReportLogger = preload("../debug/bug_report_logger.gd")
 
 const PathInterpolator = preload("packet/path_interpolator.gd")
 
 var _sim
 var test_spatial_grid: Dictionary = {}
-var test_wire_inventory: int = -1
+var test_use_spatial_grid: bool = false
 var placement_debug_free_wires: bool = false
 var snap_threshold_px: float = PlacementSnap.DEFAULT_THRESHOLD_PX
 var delete_segment_threshold_px: float = PlacementSnap.DEFAULT_THRESHOLD_PX
+var power_line_hit_threshold_px: float = PlacementSnap.DEFAULT_THRESHOLD_PX * 1.35
 var last_rejection_code: GraphOpResult.Code = GraphOpResult.Code.OK
 var last_draft_state: String = "idle"
 var last_deletion_preview_edges: Array[int] = []
+var _wire_visuals: WireVisualBinder = null
+var _power_line_placement: PowerLinePlacement = null
+
+var max_power_line_radius_cells: int:
+	get:
+		if _power_line_placement == null:
+			return 0
+		return _power_line_placement.max_power_line_radius_cells
+	set(value):
+		if _power_line_placement != null:
+			_power_line_placement.max_power_line_radius_cells = value
 
 
 func _init(level_simulation) -> void:
 	_sim = level_simulation
+	_wire_visuals = WireVisualBinder.new(self)
+	_power_line_placement = PowerLinePlacement.new(self)
+
+
+func _is_headless() -> bool:
+	return test_use_spatial_grid
 
 
 func begin_draft(cell: Vector3i) -> PlacementDraft:
@@ -76,8 +99,19 @@ func extend_draft(draft: PlacementDraft, cell: Vector3i) -> bool:
 	if not placement_debug_free_wires and _would_exceed_inventory_after_extend(draft, cell):
 		last_rejection_code = GraphOpResult.Code.INSUFFICIENT_WIRE
 		return false
+	var cells_before: Array[Vector3i] = draft.draft_cells.duplicate()
+	if not draft.try_extend_to(cell):
+		return false
+	if _draft_ordered_path_has_reverse_overlap(draft):
+		draft.draft_cells = cells_before
+		last_rejection_code = GraphOpResult.Code.REVERSE_WIRE_OVERLAP
+		return false
+	if _draft_has_path_entity_obstruction(draft):
+		draft.draft_cells = cells_before
+		last_rejection_code = GraphOpResult.Code.INVALID_PATH
+		return false
 	last_rejection_code = GraphOpResult.Code.OK
-	return draft.try_extend_to(cell)
+	return true
 
 
 func get_draft_preview_state(
@@ -92,16 +126,35 @@ func get_draft_preview_state(
 		and PlacementDraft.is_cardinal_adjacent(path_cells[path_cells.size() - 1], proposed_end)
 	)
 	var blocked_by_inventory := false
+	var blocked_by_reverse_overlap := _draft_ordered_path_has_reverse_overlap(draft)
+	var blocked_by_obstruction := false
 	var blocked_endpoint := Vector3i.ZERO
 	if can_append_end and not placement_debug_free_wires:
 		if _would_exceed_inventory_after_extend(draft, proposed_end):
 			blocked_by_inventory = true
 			blocked_endpoint = proposed_end
+	if can_append_end and not blocked_by_reverse_overlap and not blocked_by_inventory:
+		var simulated := _simulate_draft_cells_after_extend(draft, proposed_end)
+		var simulated_draft := _draft_with_cells(draft, simulated)
+		blocked_by_obstruction = _draft_has_path_entity_obstruction(simulated_draft)
+		if blocked_by_obstruction:
+			blocked_endpoint = proposed_end
+		var simulated_overlap := _draft_with_cells(draft, simulated)
+		blocked_by_reverse_overlap = _draft_ordered_path_has_reverse_overlap(simulated_overlap)
 	return {
 		"path_cells": path_cells,
 		"proposed_endpoint": proposed_end if can_append_end else Vector3i.ZERO,
 		"blocked_endpoint": blocked_endpoint,
 		"blocked_by_inventory": blocked_by_inventory,
+		"blocked_by_reverse_overlap": blocked_by_reverse_overlap,
+		"blocked_by_obstruction": blocked_by_obstruction,
+		"preview_rejection_code": (
+			GraphOpResult.Code.REVERSE_WIRE_OVERLAP
+			if blocked_by_reverse_overlap
+			else GraphOpResult.Code.INVALID_PATH
+			if blocked_by_obstruction
+			else GraphOpResult.Code.OK
+		),
 		"billable_cost": draft_wire_cost(draft, proposed_end if can_append_end else Vector3i.ZERO),
 		"inventory": _get_wire_inventory(),
 	}
@@ -156,6 +209,53 @@ func _simulate_draft_cells_after_extend(draft: PlacementDraft, cell: Vector3i) -
 	return cells
 
 
+func _draft_has_path_entity_obstruction(draft: PlacementDraft) -> bool:
+	var copy := _draft_with_cells(draft, draft.draft_cells.duplicate())
+	_resolve_endpoints(copy)
+	var path_check := _build_grid_path_with_reason(copy, false)
+	if not path_check.ok:
+		return false
+	return _validate_path_entity_obstruction(copy, path_check.grid_path, false) != null
+
+
+func _validate_path_entity_obstruction(
+	draft: PlacementDraft,
+	grid_path: Array[Vector3i],
+	log_rejections: bool,
+) -> GraphOpResult:
+	if grid_path.size() < 2:
+		return null
+	var start_node_id := _draft_from_node_id(draft)
+	var end_node_id := _draft_to_node_id(draft)
+	for i in range(1, grid_path.size() - 1):
+		var cell: Vector3i = grid_path[i]
+		var occupant = _sim.graph.get_node_at_cell(cell)
+		if occupant == null:
+			continue
+		var occupant_id: int = occupant.get_id()
+		if occupant_id == start_node_id or occupant_id == end_node_id:
+			continue
+		if occupant.get_kind() == GraphNodeKind.Kind.JUNCTION:
+			continue
+		return _reject_draft(
+			GraphOpResult.Code.INVALID_PATH,
+			"Path cannot pass through infrastructure at cell %s." % str(cell),
+			draft,
+			i,
+			cell,
+			GraphOpResult.RejectionDetail.PATH_THROUGH_INFRASTRUCTURE,
+			log_rejections,
+		)
+	return null
+
+
+func _draft_ordered_path_has_reverse_overlap(draft: PlacementDraft) -> bool:
+	if draft == null or _sim == null or _sim.graph == null:
+		return false
+	var path: Array[Vector3i] = draft.get_ordered_path()
+	return _sim.graph.path_has_reverse_wire_overlap(path)
+
+
 func _draft_with_cells(draft: PlacementDraft, cells: Array[Vector3i]) -> PlacementDraft:
 	var copy := PlacementDraft.new()
 	copy.layer = draft.layer
@@ -207,7 +307,7 @@ func _is_billable_wire_cell(
 	# Interior cells on an existing edge are not billable — branching off purchased wire is free.
 	if _sim.graph.find_interior_wire_cell_edge_id(cell) != GridGraph.NOT_FOUND_ID:
 		return false
-	if test_wire_inventory >= 0:
+	if _is_headless():
 		var key := _cell_key(cell)
 		if test_spatial_grid.has(key):
 			var entry = test_spatial_grid[key]
@@ -287,9 +387,9 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 	var inventory_before: int = _get_wire_inventory()
 
 	var billable_cells := _billable_interior_cells(draft, grid_path)
-	var prepared_wires := _prepare_wire_instances(billable_cells, grid_path)
+	var prepared_wires := _wire_visuals.prepare_wire_instances(billable_cells, grid_path)
 	if prepared_wires.size() != billable_cells.size():
-		_free_prepared_wires(prepared_wires)
+		_wire_visuals.free_prepared_wires(prepared_wires)
 		return GraphOpResult.failure(
 			GraphOpResult.Code.PATH_CELL_CONFLICT,
 			"Wire cells are not available.",
@@ -312,7 +412,7 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 				grid_path,
 			)
 			if not preview.ok:
-				_free_prepared_wires(prepared_wires)
+				_wire_visuals.free_prepared_wires(prepared_wires)
 				return preview
 			graph_result = _sim.graph.split_and_add_edge(
 				draft.start_edge_id,
@@ -330,7 +430,7 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 				grid_path,
 			)
 			if not preview_merge.ok:
-				_free_prepared_wires(prepared_wires)
+				_wire_visuals.free_prepared_wires(prepared_wires)
 				return preview_merge
 			graph_result = _sim.graph.split_and_add_edge(
 				draft.end_edge_id,
@@ -348,7 +448,7 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 				grid_path,
 			)
 			if not preview_connect.ok:
-				_free_prepared_wires(prepared_wires)
+				_wire_visuals.free_prepared_wires(prepared_wires)
 				return preview_connect
 			graph_result = _sim.graph.connect_wire_interiors(
 				draft.start_edge_id,
@@ -357,15 +457,17 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 				draft.end_cell,
 				grid_path,
 			)
+		"auto_junctions":
+			graph_result = _commit_auto_junction_path(draft, grid_path)
 		_:
-			_free_prepared_wires(prepared_wires)
+			_wire_visuals.free_prepared_wires(prepared_wires)
 			return GraphOpResult.failure(
 				GraphOpResult.Code.INVALID_PATH,
 				"Unsupported placement transaction.",
 			)
 
 	if not graph_result.ok:
-		_free_prepared_wires(prepared_wires)
+		_wire_visuals.free_prepared_wires(prepared_wires)
 		return graph_result
 
 	var affected_edge_ids: Array[int] = []
@@ -374,9 +476,9 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 	else:
 		affected_edge_ids = GraphOpResult.int_array_from(graph_result.edge_ids)
 
-	if not _attach_prepared_wires(prepared_wires, billable_cells, grid_path, graph_result):
+	if not _wire_visuals.attach_prepared_wires(prepared_wires, grid_path, graph_result):
 		_rollback_graph_commit(graph_result, transaction_kind)
-		_free_prepared_wires(prepared_wires)
+		_wire_visuals.free_prepared_wires(prepared_wires)
 		_set_wire_inventory(inventory_before)
 		return GraphOpResult.failure(
 			GraphOpResult.Code.PATH_CELL_CONFLICT,
@@ -384,17 +486,17 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 		)
 
 	if transaction_kind in ["wire_to_node", "node_to_wire", "wire_to_wire"]:
-		_finalize_split_visuals(transaction_kind, draft, graph_result)
-	_refresh_edge_visuals(affected_edge_ids, graph_result.edge_id, prepared_wires)
-	if transaction_kind in ["wire_to_node", "node_to_wire", "wire_to_wire"]:
+		_wire_visuals.finalize_split_visuals(transaction_kind, draft, graph_result)
+	elif transaction_kind == "auto_junctions":
+		_finalize_auto_junction_visuals(graph_result)
+	_wire_visuals.refresh_edge_visuals(affected_edge_ids, graph_result.edge_id, prepared_wires)
+	if transaction_kind in ["wire_to_node", "node_to_wire", "wire_to_wire", "auto_junctions"]:
 		_log_split_edge_states(affected_edge_ids)
-	if graph_result.junction_id > 0 and _needs_junction_marker(graph_result.junction_id):
-		if test_wire_inventory >= 0:
-			var junction_node = _sim.graph.get_node(graph_result.junction_id)
-			if junction_node != null:
-				test_spatial_grid[_cell_key(junction_node.get_anchor_cell())] = {"kind": "junction"}
-		else:
-			_spawn_junction_marker(graph_result.junction_id)
+	if graph_result.junction_id > 0:
+		_wire_visuals.ensure_junction_marker(graph_result.junction_id)
+	for node_id in graph_result.node_ids:
+		if int(node_id) > 0:
+			_wire_visuals.ensure_junction_marker(int(node_id))
 
 	_consume_wire_inventory(wire_cost)
 	_cleanup_degree_zero_junctions()
@@ -406,7 +508,13 @@ func commit_draft(draft: PlacementDraft) -> GraphOpResult:
 	_notify_topology_changed(graph_result)
 	last_rejection_code = GraphOpResult.Code.OK
 	last_draft_state = "idle"
+	var from_cell: Vector3i = draft.start_cell
+	var to_cell: Vector3i = draft.end_cell
 	draft.reset()
+	BugReportLogger.record_event(
+		"WirePlaced",
+		"from=%s to=%s" % [BugReportLogger.format_cell(from_cell), BugReportLogger.format_cell(to_cell)],
+	)
 	return graph_result
 
 
@@ -451,12 +559,15 @@ func resolve_delete_selection(mouse_world: Vector2) -> Dictionary:
 		if edge == null:
 			continue
 		var path: Array[Vector3i] = edge.get_grid_path()
+		var threshold: float = delete_segment_threshold_px
+		if edge.get_wire_type() == GridGraphEdge.WireType.POWER_LINE:
+			threshold = power_line_hit_threshold_px
 		var distance: float = WirePathGeometry.path_segment_distance(
 			mouse_world,
 			path,
 			Callable(self, "_grid_to_world"),
 		)
-		if distance <= delete_segment_threshold_px:
+		if distance <= threshold:
 			segment_candidates.append(edge_id)
 			if distance < best_distance:
 				best_distance = distance
@@ -514,7 +625,9 @@ func preview_deletion_selection(selection: Dictionary) -> GraphOpResult:
 			"No logical edge at the selected position.",
 		)
 
-	var selected_ids: Array[int] = [selected_edge_id]
+	var selected_ids: Array[int] = _sim.graph.collect_power_line_connection_edge_ids(selected_edge_id)
+	if selected_ids.is_empty():
+		selected_ids = [selected_edge_id]
 	var removed_edges: Array[int] = _sim.graph.collect_orphan_edge_ids_after_removing(selected_ids)
 	last_deletion_preview_edges = GraphOpResult.int_array_from(removed_edges)
 	var orphan_edges: Array[int] = []
@@ -569,7 +682,7 @@ func delete_connection_selection(selection: Dictionary) -> GraphOpResult:
 		return layer_failure
 
 	var edge_id: int = selection.get("edge_id", GridGraph.NOT_FOUND_ID)
-	var has_binding: bool = _edge_has_visual_binding(edge_id)
+	var has_binding: bool = _wire_visuals.edge_has_visual_binding(edge_id)
 	var edge_exists: bool = edge_id != GridGraph.NOT_FOUND_ID and _sim.graph.has_edge(edge_id)
 	if edge_id == GridGraph.NOT_FOUND_ID:
 		var missing := GraphOpResult.failure(
@@ -601,6 +714,7 @@ func dismantle_wire_routes_at_cell(cell: Vector3i, reason: String = "obstruction
 		)
 	var edge_id: int = _resolve_wire_edge_id_at_cell(cell)
 	if edge_id == GridGraph.NOT_FOUND_ID:
+		purge_stale_wire_occupancy_at_cell(cell)
 		return GraphOpResult.failure(
 			GraphOpResult.Code.EDGE_NOT_FOUND,
 			"No logical edge at the selected position.",
@@ -626,6 +740,7 @@ func dismantle_wire_routes_at_cell(cell: Vector3i, reason: String = "obstruction
 func calculate_wire_refund_for_edges(edge_ids: Array[int]) -> Dictionary:
 	var refunds: Dictionary = {}
 	var seen: Dictionary = {}
+	var seen_power_line_connections: Dictionary = {}
 	for edge_id in edge_ids:
 		if seen.has(edge_id):
 			continue
@@ -635,7 +750,17 @@ func calculate_wire_refund_for_edges(edge_ids: Array[int]) -> Dictionary:
 			continue
 		var wire_type: int = int(edge.get_wire_type()) if edge.has_method("get_wire_type") else 0
 		var path: Array = edge.get_grid_path()
-		var cost: int = maxi(0, int(PathInterpolator.edge_length_cells(path)))
+		var cost: int = 0
+		if wire_type == GridGraphEdge.WireType.POWER_LINE:
+			var connection_id: int = (
+				int(edge.get_connection_id()) if edge.has_method("get_connection_id") else edge_id
+			)
+			if seen_power_line_connections.has(connection_id):
+				continue
+			seen_power_line_connections[connection_id] = true
+			cost = PowerLineCost.refund_for_edge(edge)
+		else:
+			cost = maxi(0, int(PathInterpolator.edge_length_cells(path, wire_type)))
 		refunds[wire_type] = int(refunds.get(wire_type, 0)) + cost
 	return refunds
 
@@ -647,8 +772,12 @@ func _dismantle_edge_ids(
 	reason: String,
 ) -> GraphOpResult:
 	var edge_id: int = trigger_edge_id
-	var has_binding: bool = _edge_has_visual_binding(edge_id)
+	var has_binding: bool = _wire_visuals.edge_has_visual_binding(edge_id)
 	var edge_exists: bool = edge_id != GridGraph.NOT_FOUND_ID and _sim.graph.has_edge(edge_id)
+	var is_power_line: bool = false
+	var trigger_edge = _sim.graph.get_edge(edge_id) if edge_id != GridGraph.NOT_FOUND_ID else null
+	if trigger_edge != null and trigger_edge.has_method("get_wire_type"):
+		is_power_line = int(trigger_edge.get_wire_type()) == GridGraphEdge.WireType.POWER_LINE
 	if edge_id == GridGraph.NOT_FOUND_ID:
 		return GraphOpResult.failure(
 			GraphOpResult.Code.EDGE_NOT_FOUND,
@@ -659,6 +788,7 @@ func _dismantle_edge_ids(
 
 	var edge = _sim.graph.get_edge(edge_id)
 	if edge == null:
+		purge_stale_wire_occupancy_at_cell(cell)
 		var edge_missing := GraphOpResult.failure(GraphOpResult.Code.EDGE_NOT_FOUND, "Edge missing.")
 		PlacementRejection.log_delete_failure(cell, edge_id, has_binding, false, edge_missing)
 		return edge_missing
@@ -675,11 +805,26 @@ func _dismantle_edge_ids(
 	var refund_by_type: Dictionary = calculate_wire_refund_for_edges(unique_edges)
 	var removed_edge_ids: Array[int] = []
 
+	var occupancy_cells: Array[Vector3i] = [cell]
 	for remove_edge_id in unique_edges:
+		var occupancy_edge = _sim.graph.get_edge(remove_edge_id)
+		if occupancy_edge == null:
+			continue
+		for occupancy_cell in _interior_cells_from_path(occupancy_edge.get_grid_path()):
+			if occupancy_cell not in occupancy_cells:
+				occupancy_cells.append(occupancy_cell)
+		var occupancy_path: Array = occupancy_edge.get_grid_path()
+		if not occupancy_path.is_empty():
+			if occupancy_path[0] not in occupancy_cells:
+				occupancy_cells.append(occupancy_path[0])
+			if occupancy_path[occupancy_path.size() - 1] not in occupancy_cells:
+				occupancy_cells.append(occupancy_path[occupancy_path.size() - 1])
+
+	for remove_edge_id in unique_edges:
+		_wire_visuals.destroy_edge_visuals(remove_edge_id)
 		var remove_edge = _sim.graph.get_edge(remove_edge_id)
 		if remove_edge == null:
 			continue
-		_destroy_edge_visuals(remove_edge_id)
 		var remove_result = _sim.graph.remove_edge(remove_edge_id)
 		if remove_result == null or not remove_result.ok:
 			_set_wire_inventory(inventory_before)
@@ -691,9 +836,13 @@ func _dismantle_edge_ids(
 			)
 		removed_edge_ids.append(remove_edge_id)
 
+	_wire_visuals.rebuild_merged_standard_wire_visuals({})
 	_grant_wire_refund(refund_by_type)
 	_assert_removed_edges_match_preview(unique_edges, removed_edge_ids)
 	_cleanup_degree_zero_junctions()
+	_wire_visuals.purge_stale_power_line_visuals()
+	for occupancy_cell in occupancy_cells:
+		purge_stale_wire_occupancy_at_cell(occupancy_cell)
 	PlacementRejection.log_delete_batch(
 		edge_id,
 		removed_edge_ids,
@@ -706,6 +855,9 @@ func _dismantle_edge_ids(
 	var result := GraphOpResult.success(GraphOpResult.Code.OK, "Edges removed.")
 	result.edge_id = edge_id
 	GraphOpResult.set_edge_ids(result, removed_edge_ids)
+	if not removed_edge_ids.is_empty():
+		var event_tag := "PowerLineRemoved" if is_power_line else "WireRemoved"
+		BugReportLogger.record_event(event_tag, "cell=%s" % BugReportLogger.format_cell(cell))
 	return result
 
 
@@ -770,6 +922,10 @@ func _validate_draft(
 
 	_resolve_endpoints(draft)
 
+	var path_check := _build_grid_path_with_reason(draft, log_rejections)
+	if not path_check.ok:
+		return path_check
+
 	if draft.end_kind == PlacementDraft.EndpointKind.NONE:
 		return _reject_draft(
 			GraphOpResult.Code.INVALID_DESTINATION,
@@ -781,14 +937,35 @@ func _validate_draft(
 			log_rejections,
 		)
 
-	var path_check := _build_grid_path_with_reason(draft, log_rejections)
-	if not path_check.ok:
-		return path_check
-
 	var grid_path: Array[Vector3i] = path_check.grid_path
+	var obstruction := _validate_path_entity_obstruction(draft, grid_path, log_rejections)
+	if obstruction != null:
+		return obstruction
+	if _sim.graph.path_has_reverse_wire_overlap(grid_path):
+		return _reject_draft(
+			GraphOpResult.Code.REVERSE_WIRE_OVERLAP,
+			"Wires cannot run in opposite directions along the same path.",
+			draft,
+			grid_path.size(),
+			Vector3i.ZERO,
+			GraphOpResult.RejectionDetail.OTHER,
+			log_rejections,
+		)
+	var map_runtime = _map_runtime_for_terrain()
+	if map_runtime != null and map_runtime.active and map_runtime.path_blocked_by_wires(grid_path):
+		return _reject_draft(
+			GraphOpResult.Code.INVALID_PATH,
+			"Wire path blocked by terrain.",
+			draft,
+			grid_path.size(),
+			Vector3i.ZERO,
+			GraphOpResult.RejectionDetail.OTHER,
+			log_rejections,
+		)
 	var transaction_kind := ""
-
-	if (
+	if _path_has_mid_wire_contacts(grid_path):
+		transaction_kind = "auto_junctions"
+	elif (
 		draft.start_kind == PlacementDraft.EndpointKind.NODE
 		and draft.end_kind == PlacementDraft.EndpointKind.NODE
 	):
@@ -969,6 +1146,11 @@ func _build_grid_path_with_reason(
 ) -> GraphOpResult:
 	var path: Array[Vector3i] = []
 	var seen_cells: Dictionary = {}
+	var permissive_node_path := (
+		draft.start_kind == PlacementDraft.EndpointKind.NODE
+		and draft.end_kind == PlacementDraft.EndpointKind.NODE
+		and _draft_path_reaches_end_anchor(draft)
+	)
 
 	if draft.start_kind == PlacementDraft.EndpointKind.NODE:
 		var start_node = _sim.graph.get_node(draft.start_node_id)
@@ -1001,7 +1183,11 @@ func _build_grid_path_with_reason(
 	for i in range(draft.draft_cells.size()):
 		var cell: Vector3i = draft.draft_cells[i]
 		if path.is_empty() or path[path.size() - 1] != cell:
-			if not path.is_empty() and not PlacementDraft.is_cardinal_adjacent(path[path.size() - 1], cell):
+			if (
+				not permissive_node_path
+				and not path.is_empty()
+				and not PlacementDraft.is_cardinal_adjacent(path[path.size() - 1], cell)
+			):
 				return _reject_draft(
 					GraphOpResult.Code.NON_CARDINAL_STEP,
 					"Draft path contains a non-cardinal step.",
@@ -1038,7 +1224,10 @@ func _build_grid_path_with_reason(
 			)
 		var end_anchor = end_node.get_anchor_cell()
 		if path[path.size() - 1] != end_anchor:
-			if not PlacementDraft.is_cardinal_adjacent(path[path.size() - 1], end_anchor):
+			if (
+				not permissive_node_path
+				and not PlacementDraft.is_cardinal_adjacent(path[path.size() - 1], end_anchor)
+			):
 				return _reject_draft(
 					GraphOpResult.Code.NON_CARDINAL_STEP,
 					"Destination anchor is not cardinally adjacent.",
@@ -1157,6 +1346,15 @@ func _draft_to_node_id(draft: PlacementDraft) -> int:
 
 
 func _resolve_endpoints(draft: PlacementDraft) -> void:
+	if draft.end_kind == PlacementDraft.EndpointKind.NODE and draft.end_node_id >= 0:
+		var preset_end_node = _sim.graph.get_node(draft.end_node_id)
+		if preset_end_node != null:
+			draft.end_cell = preset_end_node.get_anchor_cell()
+			return
+
+	if draft.end_kind == PlacementDraft.EndpointKind.WIRE_INTERIOR and draft.end_edge_id >= 0:
+		return
+
 	draft.end_kind = PlacementDraft.EndpointKind.NONE
 	draft.end_node_id = -1
 	draft.end_edge_id = -1
@@ -1226,221 +1424,311 @@ func _interior_cells_from_path(path: Array[Vector3i]) -> Array[Vector3i]:
 	return cells
 
 
-func _prepare_wire_instances(interior_cells: Array[Vector3i], grid_path: Array[Vector3i]) -> Array:
-	if test_wire_inventory >= 0:
-		var prepared: Array = []
-		for cell in interior_cells:
-			if not _is_cell_available_for_new_wire(cell):
-				return []
-			prepared.append({"wire": null, "cell": cell})
-		return prepared
-
-	var wires: Array = []
-	for i in range(interior_cells.size()):
-		var cell: Vector3i = interior_cells[i]
-		if not _is_cell_available_for_new_wire(cell):
-			_free_prepared_wires(wires)
-			return []
-		var grid_manager = _get_grid_manager()
-		if grid_manager == null or grid_manager.WireScene == null:
-			_free_prepared_wires(wires)
-			return []
-		var wire = grid_manager.WireScene.instantiate()
-		var path_index := grid_path.find(cell)
-		var prev_cell: Vector3i = grid_path[path_index - 1]
-		var next_cell: Vector3i = grid_path[path_index + 1]
-		wire.set_path_context(prev_cell, next_cell)
-		wires.append({"wire": wire, "cell": cell})
-	return wires
+func _path_has_mid_wire_contacts(grid_path: Array[Vector3i]) -> bool:
+	if grid_path.size() < 3:
+		return false
+	for i in range(1, grid_path.size() - 1):
+		if _is_existing_wire_contact_cell(grid_path[i]):
+			return true
+	return false
 
 
-func _attach_prepared_wires(
-	prepared_wires: Array,
-	interior_cells: Array[Vector3i],
-	grid_path: Array[Vector3i],
-	graph_result: GraphOpResult,
-) -> bool:
-	if test_wire_inventory >= 0:
-		for entry in prepared_wires:
-			var cell: Vector3i = entry["cell"]
-			if test_spatial_grid.has(_cell_key(cell)):
-				return false
-			test_spatial_grid[_cell_key(cell)] = {"kind": "wire"}
+func _is_existing_wire_contact_cell(cell: Vector3i) -> bool:
+	if _sim == null or _sim.graph == null:
+		return false
+	var node = _sim.graph.get_node_at_cell(cell)
+	if node != null:
+		return node.get_kind() == GraphNodeKind.Kind.JUNCTION
+	return _sim.graph.find_interior_wire_cell_edge_id(cell) != GridGraph.NOT_FOUND_ID
+
+
+func _cells_share_existing_wire(a: Vector3i, b: Vector3i) -> bool:
+	if not PlacementDraft.is_cardinal_adjacent(a, b):
+		return false
+	if _sim == null or _sim.graph == null:
+		return false
+	var edge_a: int = _sim.graph.find_interior_wire_cell_edge_id(a)
+	var edge_b: int = _sim.graph.find_interior_wire_cell_edge_id(b)
+	if edge_a != GridGraph.NOT_FOUND_ID and edge_a == edge_b:
 		return true
-
-	for entry in prepared_wires:
-		var wire = entry["wire"]
-		var cell: Vector3i = entry["cell"]
-		var grid_manager = _get_grid_manager()
-		if grid_manager == null or grid_manager.get_infrastructure(cell) != null:
-			return false
-		wire.grid_position = cell
-		grid_manager.add_entity(cell, wire)
-		wire.set_path_context(
-			grid_path[grid_path.find(cell) - 1],
-			grid_path[grid_path.find(cell) + 1],
-		)
-		wire.update_visuals()
-	return true
-
-
-func _bind_edge_visuals(
-	affected_edge_ids: Array[int],
-	graph_result: GraphOpResult,
-	prepared_wires: Array,
-	_grid_path: Array[Vector3i],
-) -> void:
-	_refresh_edge_visuals(affected_edge_ids, graph_result.edge_id, prepared_wires)
-
-
-func _refresh_edge_visuals(
-	affected_edge_ids: Array[int],
-	_new_edge_id: int,
-	prepared_wires: Array,
-) -> void:
-	if test_wire_inventory >= 0:
-		for edge_id in affected_edge_ids:
-			var edge = _sim.graph.get_edge(edge_id)
-			if edge == null:
-				continue
-			if _is_direct_connector_edge(edge.get_grid_path()):
-				_bind_direct_connector_stub(edge_id, edge.get_grid_path())
-			else:
-				_sim.binding.bind_edge_direct_connector(edge_id, null)
-				_sim.binding.bind_edge_wires(edge_id, [])
-		return
-
-	var prepared_by_cell: Dictionary = {}
-	for entry in prepared_wires:
-		var wire_cell: Vector3i = entry["cell"]
-		prepared_by_cell[_cell_key(wire_cell)] = entry["wire"]
-
-	for edge_id in affected_edge_ids:
+	for edge_id in _sim.graph.find_edge_ids_containing_cell(a):
 		var edge = _sim.graph.get_edge(edge_id)
 		if edge == null:
 			continue
-		_rebind_edge_visuals(edge_id, edge.get_grid_path(), prepared_by_cell)
+		var path: Array[Vector3i] = edge.get_grid_path()
+		for i in range(path.size() - 1):
+			if (path[i] == a and path[i + 1] == b) or (path[i] == b and path[i + 1] == a):
+				return true
+	return false
 
 
-func _rebind_edge_visuals(
-	edge_id: int,
-	path: Array[Vector3i],
-	prepared_by_cell: Dictionary = {},
-) -> void:
-	if _is_direct_connector_edge(path):
-		_destroy_edge_wire_visuals(edge_id)
-		_spawn_or_refresh_direct_connector(edge_id, path)
+func _auto_junction_waypoints(grid_path: Array[Vector3i]) -> Array[Vector3i]:
+	var waypoints: Array[Vector3i] = []
+	var seen: Dictionary = {}
+	if grid_path.is_empty():
+		return waypoints
+	_append_unique_cell(waypoints, seen, grid_path[0])
+	var i: int = 0
+	while i < grid_path.size():
+		if _is_existing_wire_contact_cell(grid_path[i]):
+			var run_start: int = i
+			while (
+				i + 1 < grid_path.size()
+				and _is_existing_wire_contact_cell(grid_path[i + 1])
+				and _cells_share_existing_wire(grid_path[i], grid_path[i + 1])
+			):
+				i += 1
+			_append_unique_cell(waypoints, seen, grid_path[run_start])
+			_append_unique_cell(waypoints, seen, grid_path[i])
+		i += 1
+	_append_unique_cell(waypoints, seen, grid_path[grid_path.size() - 1])
+	return waypoints
+
+
+func _append_unique_cell(cells: Array[Vector3i], seen: Dictionary, cell: Vector3i) -> void:
+	if seen.has(cell):
 		return
-
-	_destroy_edge_direct_connector_visual(edge_id)
-	var edge = _sim.graph.get_edge(edge_id)
-	var wires: Array = []
-	for i in range(1, path.size() - 1):
-		var cell := path[i]
-		var prev_cell: Vector3i = path[i - 1]
-		var next_cell: Vector3i = path[i + 1]
-		var grid_manager = _get_grid_manager()
-		var wire = prepared_by_cell.get(_cell_key(cell))
-		if wire == null and grid_manager != null:
-			wire = grid_manager.get_infrastructure(cell)
-		if wire is Node2D and wire.has_method("set_path_context"):
-			wire.set_path_context(prev_cell, next_cell)
-			VisualLayers.apply_wire_root(wire)
-			wire.update_visuals()
-			wires.append(wire)
-	if _sim.binding != null:
-		_sim.binding.bind_edge_wires(edge_id, wires)
+	seen[cell] = true
+	cells.append(cell)
 
 
-func _is_direct_connector_edge(path: Array[Vector3i]) -> bool:
-	return path.size() == 2
+func _subpath_between(
+	grid_path: Array[Vector3i],
+	from_cell: Vector3i,
+	to_cell: Vector3i,
+) -> Array[Vector3i]:
+	var start_index: int = -1
+	var end_index: int = -1
+	for i in range(grid_path.size()):
+		if start_index < 0 and grid_path[i] == from_cell:
+			start_index = i
+		if grid_path[i] == to_cell and start_index >= 0:
+			end_index = i
+	if start_index < 0 or end_index < 0 or end_index <= start_index:
+		return [] as Array[Vector3i]
+	return grid_path.slice(start_index, end_index + 1)
 
 
-func _spawn_or_refresh_direct_connector(edge_id: int, path: Array[Vector3i]) -> void:
-	if path.size() < 2:
-		return
-	var from_cell: Vector3i = path[0]
-	var to_cell: Vector3i = path[path.size() - 1]
-	if test_wire_inventory >= 0:
-		_bind_direct_connector_stub(edge_id, path)
-		return
-
-	var grid_manager = _get_grid_manager()
-	var grid_to_world := Callable(self, "_grid_to_world")
-	if grid_manager != null and grid_manager.has_method("grid_to_world"):
-		grid_to_world = Callable(grid_manager, "grid_to_world")
-
-	var existing = _sim.binding.get_edge_direct_connector(edge_id) if _sim.binding != null else null
-	if existing != null and not (existing is Dictionary) and existing.has_method("configure"):
-		if grid_manager != null and existing.get_parent() == null:
-			grid_manager.add_child(existing)
-		existing.configure(edge_id, from_cell, to_cell, grid_to_world)
-		return
-
-	var connector = EdgeDirectConnector.new()
-	connector.name = "DirectConnector_%d" % edge_id
-	if grid_manager != null:
-		grid_manager.add_child(connector)
-	connector.configure(edge_id, from_cell, to_cell, grid_to_world)
-	if _sim.binding != null:
-		_sim.binding.bind_edge_direct_connector(edge_id, connector)
-		_sim.binding.bind_edge_wires(edge_id, [])
-
-
-func _bind_direct_connector_stub(edge_id: int, path: Array[Vector3i]) -> void:
-	if _sim.binding == null:
-		return
-	_sim.binding.bind_edge_direct_connector(edge_id, {
-		"kind": "direct_connector",
-		"from": path[0],
-		"to": path[path.size() - 1],
-	})
-	_sim.binding.bind_edge_wires(edge_id, [])
-
-
-func _destroy_edge_direct_connector_visual(edge_id: int) -> void:
-	if _sim.binding == null:
-		return
-	var connector = _sim.binding.get_edge_direct_connector(edge_id)
-	if connector == null:
-		return
-	if connector is Dictionary:
-		_sim.binding.bind_edge_direct_connector(edge_id, null)
-		return
-	if connector is Node:
-		var grid_manager = _get_grid_manager()
-		if grid_manager != null and connector.get_parent() == grid_manager:
-			grid_manager.remove_child(connector)
-		connector.queue_free()
-	_sim.binding.bind_edge_direct_connector(edge_id, null)
-
-
-func _destroy_edge_wire_visuals(edge_id: int) -> void:
-	if _sim.binding == null:
-		return
-	for wire in _sim.binding.get_edge_wires(edge_id):
-		if wire == null:
+func _existing_edge_matches_path(from_node_id: int, to_node_id: int, path: Array[Vector3i]) -> bool:
+	if _sim == null or _sim.graph == null:
+		return false
+	for edge_id in _sim.graph.get_outgoing_edge_ids(from_node_id):
+		var edge = _sim.graph.get_edge(edge_id)
+		if edge == null or edge.get_to_node_id() != to_node_id:
 			continue
-		var grid_manager = _get_grid_manager()
-		if grid_manager != null:
-			grid_manager.remove_entity(wire)
-			grid_manager.remove_child(wire)
-		wire.queue_free()
-	_sim.binding.bind_edge_wires(edge_id, [])
+		var existing_path: Array[Vector3i] = edge.get_grid_path()
+		if existing_path.size() != path.size():
+			continue
+		var matches := true
+		for i in range(path.size()):
+			if existing_path[i] != path[i]:
+				matches = false
+				break
+		if matches:
+			return true
+	return false
+
+
+func _commit_auto_junction_path(_draft: PlacementDraft, grid_path: Array[Vector3i]) -> GraphOpResult:
+	var waypoints: Array[Vector3i] = _auto_junction_waypoints(grid_path)
+	if waypoints.size() < 2:
+		return GraphOpResult.failure(
+			GraphOpResult.Code.INVALID_PATH,
+			"Auto-junction path has no segments.",
+		)
+
+	var affected_edge_ids: Array[int] = []
+	var junction_ids: Array[int] = []
+	var added_edge_ids: Array[int] = []
+	var primary_junction_id: int = -1
+
+	for cell in waypoints:
+		var edge_id: int = _sim.graph.find_interior_wire_cell_edge_id(cell)
+		if edge_id == GridGraph.NOT_FOUND_ID:
+			var existing_node = _sim.graph.get_node_at_cell(cell)
+			if (
+				existing_node != null
+				and existing_node.get_kind() == GraphNodeKind.Kind.JUNCTION
+				and existing_node.get_id() not in junction_ids
+			):
+				junction_ids.append(existing_node.get_id())
+				if primary_junction_id < 0:
+					primary_junction_id = existing_node.get_id()
+			continue
+		var split_result: GraphOpResult = _sim.graph.split_edge_preserving_id(edge_id, cell)
+		if split_result == null or not split_result.ok:
+			for added_id in added_edge_ids:
+				_sim.graph.remove_edge(added_id)
+			return split_result if split_result != null else GraphOpResult.failure(
+				GraphOpResult.Code.INVALID_PATH,
+				"Failed to split existing wire at %s." % str(cell),
+			)
+		_notify_topology_changed(split_result)
+		for split_edge_id in split_result.edge_ids:
+			if int(split_edge_id) not in affected_edge_ids:
+				affected_edge_ids.append(int(split_edge_id))
+		if split_result.junction_id > 0 and split_result.junction_id not in junction_ids:
+			junction_ids.append(split_result.junction_id)
+			if primary_junction_id < 0:
+				primary_junction_id = split_result.junction_id
+
+	for i in range(waypoints.size() - 1):
+		var from_cell: Vector3i = waypoints[i]
+		var to_cell: Vector3i = waypoints[i + 1]
+		var from_node = _sim.graph.get_node_at_cell(from_cell)
+		var to_node = _sim.graph.get_node_at_cell(to_cell)
+		if from_node == null or to_node == null:
+			for added_id in added_edge_ids:
+				_sim.graph.remove_edge(added_id)
+			return GraphOpResult.failure(
+				GraphOpResult.Code.NODE_NOT_FOUND,
+				"Missing junction node on auto-junction path.",
+			)
+		var subpath: Array[Vector3i] = _subpath_between(grid_path, from_cell, to_cell)
+		if subpath.size() < 2:
+			for added_id in added_edge_ids:
+				_sim.graph.remove_edge(added_id)
+			return GraphOpResult.failure(
+				GraphOpResult.Code.PATH_TOO_SHORT,
+				"Auto-junction segment is too short.",
+			)
+		if _existing_edge_matches_path(from_node.get_id(), to_node.get_id(), subpath):
+			continue
+		var add_result: GraphOpResult = _sim.graph.add_edge(
+			from_node.get_id(),
+			to_node.get_id(),
+			subpath,
+		)
+		if add_result == null or not add_result.ok:
+			for added_id in added_edge_ids:
+				_sim.graph.remove_edge(added_id)
+			return add_result if add_result != null else GraphOpResult.failure(
+				GraphOpResult.Code.INVALID_PATH,
+				"Failed to add auto-junction segment.",
+			)
+		added_edge_ids.append(add_result.edge_id)
+		if add_result.edge_id not in affected_edge_ids:
+			affected_edge_ids.append(add_result.edge_id)
+
+	if added_edge_ids.is_empty() and junction_ids.is_empty():
+		return GraphOpResult.failure(
+			GraphOpResult.Code.INVALID_PATH,
+			"Auto-junction path created no new connections.",
+		)
+
+	var result := GraphOpResult.success(GraphOpResult.Code.OK, "auto_junctions")
+	result.junction_id = primary_junction_id
+	if not added_edge_ids.is_empty():
+		result.edge_id = added_edge_ids[added_edge_ids.size() - 1]
+	GraphOpResult.set_edge_ids(result, affected_edge_ids)
+	GraphOpResult.set_node_ids(result, junction_ids)
+	GraphOpResult.set_cycle_edge_ids(result, added_edge_ids)
+	GraphOpResult.set_grid_path(result, grid_path)
+	return result
+
+
+func _finalize_auto_junction_visuals(graph_result: GraphOpResult) -> void:
+	if graph_result == null:
+		return
+	for node_id in graph_result.node_ids:
+		var node = _sim.graph.get_node(int(node_id))
+		if node == null or node.get_kind() != GraphNodeKind.Kind.JUNCTION:
+			continue
+		_wire_visuals.convert_split_cell_to_junction(node.get_anchor_cell(), node.get_id())
+	if graph_result.junction_id > 0:
+		var primary = _sim.graph.get_node(graph_result.junction_id)
+		if primary != null:
+			_wire_visuals.convert_split_cell_to_junction(primary.get_anchor_cell(), primary.get_id())
+
+
+func get_wire_network_visual():
+	return _wire_visuals.get_wire_network_visual()
 
 
 func destroy_incident_edge_visuals_for_node(node_id: int) -> void:
-	if _sim == null or _sim.graph == null:
+	_wire_visuals.destroy_incident_edge_visuals_for_node(node_id)
+
+
+func refresh_edge_visuals_for_tests(edge_ids: Array) -> void:
+	_wire_visuals.refresh_edge_visuals_for_tests(edge_ids)
+
+
+func rebuild_visuals_from_graph() -> void:
+	if _sim == null or _sim.graph == null or _wire_visuals == null:
 		return
 	var edge_ids: Array[int] = []
-	edge_ids.append_array(_sim.graph.get_outgoing_edge_ids(node_id))
-	edge_ids.append_array(_sim.graph.get_incoming_edge_ids(node_id))
-	var seen: Dictionary = {}
-	for edge_id in edge_ids:
-		if seen.has(edge_id):
+	var prepared: Array = []
+	for edge_id_variant in _sim.graph.get_all_edge_ids():
+		var edge_id: int = int(edge_id_variant)
+		edge_ids.append(edge_id)
+		var edge = _sim.graph.get_edge(edge_id)
+		if edge == null:
 			continue
-		seen[edge_id] = true
-		_destroy_edge_wire_visuals(edge_id)
+		if _wire_visuals.is_power_line_edge(edge):
+			continue
+		if _wire_visuals.is_direct_connector_edge(edge.get_grid_path(), edge):
+			continue
+		var path: Array[Vector3i] = edge.get_grid_path()
+		var interiors: Array[Vector3i] = _interior_cells_from_path(path)
+		if interiors.is_empty():
+			continue
+		prepared.append_array(_wire_visuals.prepare_wire_instances(interiors, path))
+	_wire_visuals.refresh_edge_visuals(edge_ids, -1, prepared)
+	for node_id in _sim.graph.get_all_node_ids():
+		var node = _sim.graph.get_node(node_id)
+		if node != null and node.get_kind() == GraphNodeKind.Kind.JUNCTION:
+			_wire_visuals.ensure_junction_marker(node_id)
+
+
+func dismantle_incident_edges_for_node(node_id: int, reason: String = "sink_demolished") -> void:
+	if _sim == null or _sim.graph == null or not _sim.graph.has_node(node_id):
+		return
+	var guard: int = 0
+	while guard < 64:
+		guard += 1
+		var incident_edges := _collect_incident_edge_ids(node_id)
+		if incident_edges.is_empty():
+			break
+		var edge_id: int = incident_edges[0]
+		if not _sim.graph.has_edge(edge_id):
+			continue
+		var edge = _sim.graph.get_edge(edge_id)
+		if edge == null:
+			continue
+		var path: Array = edge.get_grid_path()
+		var anchor_cell: Vector3i = Vector3i.ZERO
+		if not path.is_empty():
+			anchor_cell = path[0]
+		else:
+			var node = _sim.graph.get_node(node_id)
+			if node != null:
+				anchor_cell = node.get_anchor_cell()
+		var preview := preview_deletion_selection({
+			"edge_id": edge_id,
+			"cell": anchor_cell,
+			"selection_mode": "node_incident",
+		})
+		if preview == null or not preview.ok:
+			var fallback_refund: Dictionary = calculate_wire_refund_for_edges([edge_id])
+			_wire_visuals.destroy_edge_visuals(edge_id)
+			if _sim.graph.has_edge(edge_id):
+				_sim.graph.remove_edge(edge_id)
+			_wire_visuals.rebuild_merged_standard_wire_visuals({})
+			_grant_wire_refund(fallback_refund)
+			continue
+		var result := _dismantle_edge_ids(
+			GraphOpResult.int_array_from(preview.edge_ids),
+			edge_id,
+			anchor_cell,
+			reason,
+		)
+		if result == null or not result.ok:
+			var fallback_refund: Dictionary = calculate_wire_refund_for_edges([edge_id])
+			_wire_visuals.destroy_edge_visuals(edge_id)
+			if _sim.graph.has_edge(edge_id):
+				_sim.graph.remove_edge(edge_id)
+			_wire_visuals.rebuild_merged_standard_wire_visuals({})
+			_grant_wire_refund(fallback_refund)
 
 
 func _log_split_edge_states(edge_ids: Array[int]) -> void:
@@ -1481,22 +1769,6 @@ func edge_interior_count(edge_id: int) -> int:
 	return _interior_cells_from_path(edge.get_grid_path()).size()
 
 
-func refresh_edge_visuals_for_tests(edge_ids: Array) -> void:
-	var typed_ids: Array[int] = []
-	for edge_id in edge_ids:
-		typed_ids.append(int(edge_id))
-	_refresh_edge_visuals(typed_ids, -1, [])
-
-
-func _edge_has_visual_binding(edge_id: int) -> bool:
-	if edge_id == GridGraph.NOT_FOUND_ID or _sim.binding == null:
-		return false
-	return (
-		not _sim.binding.get_edge_wires(edge_id).is_empty()
-		or _sim.binding.has_edge_direct_connector(edge_id)
-	)
-
-
 func _collect_incident_edge_ids(node_id: int) -> Array[int]:
 	var edge_ids: Array[int] = []
 	for edge_id in _sim.graph.get_outgoing_edge_ids(node_id):
@@ -1514,6 +1786,7 @@ func _is_infrastructure_node_kind(kind: int) -> bool:
 		GraphNodeKind.Kind.SINK,
 		GraphNodeKind.Kind.TRANSFORMER,
 		GraphNodeKind.Kind.JUNCTION,
+		GraphNodeKind.Kind.POWER_LINE_TOWER,
 	]
 
 
@@ -1532,94 +1805,6 @@ func _assert_removed_edges_match_preview(preview_edges: Array[int], removed_edge
 			)
 
 
-func _finalize_split_visuals(
-	transaction_kind: String,
-	draft: PlacementDraft,
-	graph_result: GraphOpResult,
-) -> void:
-	var old_edge_id := GridGraph.NOT_FOUND_ID
-	var split_cell := Vector3i.ZERO
-	if transaction_kind == "wire_to_node":
-		old_edge_id = draft.start_edge_id
-		split_cell = draft.start_cell
-	elif transaction_kind == "node_to_wire":
-		old_edge_id = draft.end_edge_id
-		split_cell = draft.end_cell
-	elif transaction_kind == "wire_to_wire":
-		_sim.binding.unbind_edge(draft.start_edge_id)
-		if draft.start_edge_id != draft.end_edge_id:
-			_sim.binding.unbind_edge(draft.end_edge_id)
-		var start_junction = _sim.graph.get_node_at_cell(draft.start_cell)
-		var end_junction = _sim.graph.get_node_at_cell(draft.end_cell)
-		if start_junction != null:
-			_convert_split_cell_to_junction(draft.start_cell, start_junction.get_id())
-		if end_junction != null:
-			_convert_split_cell_to_junction(draft.end_cell, end_junction.get_id())
-		return
-	else:
-		return
-
-	_sim.binding.unbind_edge(old_edge_id)
-	if graph_result.junction_id > 0:
-		_convert_split_cell_to_junction(split_cell, graph_result.junction_id)
-
-
-func _convert_split_cell_to_junction(cell: Vector3i, junction_id: int) -> void:
-	if test_wire_inventory >= 0:
-		test_spatial_grid.erase(_cell_key(cell))
-		test_spatial_grid[_cell_key(cell)] = {"kind": "junction"}
-		return
-
-	var grid_manager = _get_grid_manager()
-	if grid_manager == null:
-		return
-	var existing = grid_manager.get_infrastructure(cell)
-	if existing != null:
-		grid_manager.remove_entity(existing)
-		grid_manager.remove_child(existing)
-		existing.queue_free()
-	_spawn_junction_marker(junction_id)
-
-
-func _destroy_edge_visuals(edge_id: int) -> void:
-	if test_wire_inventory >= 0:
-		var edge = _sim.graph.get_edge(edge_id)
-		if edge != null:
-			for cell in _interior_cells_from_path(edge.get_grid_path()):
-				test_spatial_grid.erase(_cell_key(cell))
-		if _sim.binding != null:
-			_sim.binding.unbind_edge(edge_id)
-		return
-
-	_destroy_edge_wire_visuals(edge_id)
-	_destroy_edge_direct_connector_visual(edge_id)
-	if _sim.binding != null:
-		_sim.binding.unbind_edge(edge_id)
-
-
-func _spawn_junction_marker(junction_id: int) -> void:
-	var junction_node = _sim.graph.get_node(junction_id)
-	if junction_node == null:
-		return
-	var cell: Vector3i = junction_node.get_anchor_cell()
-	var grid_manager = _get_grid_manager()
-	if grid_manager == null or grid_manager.get_infrastructure(cell) != null:
-		return
-	var script_path := "res://scenes/Entities/junction/junction_marker.gd"
-	if not ResourceLoader.exists(script_path):
-		return
-	var marker_script = load(script_path)
-	var marker = Node2D.new()
-	if marker_script != null:
-		marker.set_script(marker_script)
-	grid_manager.add_entity(cell, marker)
-	_sim.binding.bind_junction(junction_id, marker)
-
-
-func _needs_junction_marker(junction_id: int) -> bool:
-	return _sim.binding.get_entity(junction_id) == null
-
-
 func _cleanup_degree_zero_junctions() -> void:
 	for node_id in _sim.graph.get_all_node_ids():
 		_try_remove_degree_zero_junction(node_id)
@@ -1632,7 +1817,12 @@ func _cleanup_degree_zero_junctions_for(node_ids: Array) -> void:
 
 func _try_remove_degree_zero_junction(node_id: int) -> void:
 	var node = _sim.graph.get_node(node_id)
-	if node == null or node.get_kind() != GraphNodeKind.Kind.JUNCTION:
+	if node == null:
+		return
+	if node.get_kind() == GraphNodeKind.Kind.POWER_LINE_TOWER:
+		_power_line_placement.try_remove_degree_zero_tower(node_id)
+		return
+	if node.get_kind() != GraphNodeKind.Kind.JUNCTION:
 		return
 	if (
 		_sim.graph.get_outgoing_edge_ids(node_id).size() > 0
@@ -1641,17 +1831,46 @@ func _try_remove_degree_zero_junction(node_id: int) -> void:
 		return
 	var entity = _sim.binding.get_entity(node_id)
 	if entity != null:
-		var grid_manager = _get_grid_manager()
-		if grid_manager != null:
-			grid_manager.remove_entity(entity)
-			grid_manager.remove_child(entity)
-		entity.queue_free()
+		_wire_visuals.free_bound_entity_visual(node_id)
 	_sim.binding.unbind_node(node_id)
+	var junction_cell: Vector3i = node.get_anchor_cell()
 	_sim.graph.remove_node(node_id)
+	purge_stale_wire_occupancy_at_cell(junction_cell)
+
+
+func purge_stale_wire_occupancy_at_cell(cell: Vector3i) -> void:
+	if _sim != null and _sim.graph != null:
+		_sim.graph.clear_interior_cell_if_unowned(cell)
+		if _cell_has_live_wire_or_building(cell):
+			return
+	if _is_headless():
+		test_spatial_grid.erase(_cell_key(cell))
+		return
+	var grid_manager = _get_grid_manager()
+	if grid_manager == null:
+		return
+	if grid_manager.has_method("clear_wire_occupancy_at_cell"):
+		grid_manager.clear_wire_occupancy_at_cell(cell)
+
+
+func _cell_has_live_wire_or_building(cell: Vector3i) -> bool:
+	if _sim == null or _sim.graph == null:
+		return false
+	if _sim.graph.find_interior_wire_cell_edge_id(cell) != GridGraph.NOT_FOUND_ID:
+		return true
+	var node = _sim.graph.get_node_at_cell(cell)
+	if node == null:
+		return false
+	if node.get_kind() != GraphNodeKind.Kind.JUNCTION:
+		return true
+	return (
+		_sim.graph.get_outgoing_edge_ids(node.get_id()).size() > 0
+		or _sim.graph.get_incoming_edge_ids(node.get_id()).size() > 0
+	)
 
 
 func _is_cell_available_for_new_wire(cell: Vector3i) -> bool:
-	if test_wire_inventory >= 0:
+	if _is_headless():
 		return not test_spatial_grid.has(_cell_key(cell))
 	var grid_manager = _get_grid_manager()
 	if grid_manager == null:
@@ -1663,39 +1882,29 @@ func _is_cell_available_for_new_wire(cell: Vector3i) -> bool:
 	)
 	if not in_bounds:
 		return false
+	var map_runtime = _map_runtime_for_terrain()
+	if map_runtime != null and map_runtime.active and map_runtime.is_outside_playable_grid(Vector2i(cell.x, cell.y)):
+		return false
+	if map_runtime != null and map_runtime.active and map_runtime.blocks_wire(Vector2i(cell.x, cell.y)):
+		return false
 	return true
 
 
 func _get_wire_inventory() -> int:
-	if test_wire_inventory >= 0:
-		return test_wire_inventory
 	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null:
 		return _sim.upgrade_service.get_wire_length_available()
-	var game_state = _get_game_state()
-	if game_state == null:
-		return 0
-	return game_state.wire_inventory[BASE_LAYER]
+	return 0
 
 
 func _set_wire_inventory(value: int) -> void:
-	if test_wire_inventory >= 0:
-		test_wire_inventory = value
-		return
 	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null:
 		var inventory = _sim.upgrade_service.inventory
 		inventory.standard_wire_length = value
 		inventory.inventory_changed.emit()
-		return
-	var game_state = _get_game_state()
-	if game_state != null:
-		game_state.wire_inventory[BASE_LAYER] = value
 
 
 func _consume_wire_inventory(amount: int) -> void:
 	if placement_debug_free_wires or amount <= 0:
-		return
-	if test_wire_inventory >= 0:
-		_set_wire_inventory(_get_wire_inventory() - amount)
 		return
 	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null:
 		_sim.upgrade_service.inventory.consume_wire_length(amount)
@@ -1703,34 +1912,25 @@ func _consume_wire_inventory(amount: int) -> void:
 
 func _grant_wire_refund(refund_by_type: Dictionary) -> void:
 	for wire_type_key in refund_by_type.keys():
-		_grant_wire_inventory(int(refund_by_type[wire_type_key]), int(wire_type_key))
+		var amount: int = int(refund_by_type[wire_type_key])
+		var wire_type: int = int(wire_type_key)
+		if wire_type == GridGraphEdge.WireType.POWER_LINE:
+			_grant_power_line_inventory(amount)
+		else:
+			_grant_wire_inventory(amount, wire_type)
 
 
 func _grant_wire_inventory(amount: int, _wire_type: int = 0) -> void:
 	if amount <= 0:
 		return
-	if test_wire_inventory >= 0:
-		_set_wire_inventory(_get_wire_inventory() + amount)
-		return
 	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null:
 		_sim.upgrade_service.inventory.grant_wire_length(amount)
-		return
-	var game_state = _get_game_state()
-	if game_state != null:
-		game_state.wire_inventory[BASE_LAYER] += amount
 
 
 func _get_grid_manager():
 	var tree = Engine.get_main_loop()
 	if tree is SceneTree:
 		return tree.root.get_node_or_null("GridManager")
-	return null
-
-
-func _get_game_state():
-	var tree = Engine.get_main_loop()
-	if tree is SceneTree:
-		return tree.root.get_node_or_null("GameState")
 	return null
 
 
@@ -1756,16 +1956,12 @@ func _cell_key(cell: Vector3i) -> String:
 	return "%d,%d,%d" % [cell.x, cell.y, cell.z]
 
 
-func _free_prepared_wires(prepared_wires: Array) -> void:
-	for entry in prepared_wires:
-		var wire = entry.get("wire")
-		if wire != null:
-			wire.queue_free()
-
-
 func _rollback_graph_commit(graph_result: GraphOpResult, transaction_kind: String) -> void:
 	if transaction_kind == "node_to_node" and graph_result.edge_id > 0:
 		_sim.graph.remove_edge(graph_result.edge_id)
+	elif transaction_kind == "auto_junctions":
+		for edge_id in graph_result.cycle_edge_ids:
+			_sim.graph.remove_edge(edge_id)
 	elif graph_result.edge_ids.size() >= 3:
 		for edge_id in graph_result.edge_ids:
 			_sim.graph.remove_edge(edge_id)
@@ -1786,3 +1982,90 @@ func reset_for_run() -> void:
 	last_rejection_code = GraphOpResult.Code.OK
 	last_draft_state = "idle"
 	last_deletion_preview_edges.clear()
+
+
+func clear_all_run_visuals() -> void:
+	_wire_visuals.clear_all_run_visuals()
+
+
+func can_begin_power_line_at(cell: Vector3i) -> bool:
+	return _power_line_placement.can_begin_at(cell)
+
+
+func begin_power_line_draft(cell: Vector3i) -> PowerLineDraft:
+	return _power_line_placement.begin_draft(cell)
+
+
+func cancel_power_line_draft(_draft: PowerLineDraft) -> void:
+	_power_line_placement.cancel_draft(_draft)
+
+
+func get_power_line_preview_state(draft: PowerLineDraft, end_cell: Vector3i) -> Dictionary:
+	return _power_line_placement.get_preview_state(draft, end_cell)
+
+
+func preview_power_line_commit(draft: PowerLineDraft, end_cell: Vector3i) -> GraphOpResult:
+	return _power_line_placement.preview_commit(draft, end_cell)
+
+
+func commit_power_line_draft(draft: PowerLineDraft, end_cell: Vector3i) -> GraphOpResult:
+	return _power_line_placement.commit_draft(draft, end_cell)
+
+
+func place_authored_power_line(from_cell: Vector3i, to_cell: Vector3i) -> GraphOpResult:
+	var was_free: bool = placement_debug_free_wires
+	placement_debug_free_wires = true
+	var draft: PowerLineDraft = begin_power_line_draft(from_cell)
+	var result: GraphOpResult = commit_power_line_draft(draft, to_cell)
+	if result == null or not result.ok:
+		cancel_power_line_draft(draft)
+	placement_debug_free_wires = was_free
+	return result if result != null else GraphOpResult.failure(
+		GraphOpResult.Code.INVALID_PATH,
+		"Authored power line placement failed.",
+	)
+
+
+func _get_power_line_inventory() -> int:
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null:
+		return _sim.upgrade_service.get_power_line_available()
+	return 0
+
+
+func _consume_power_line_inventory(amount: int) -> void:
+	if placement_debug_free_wires or amount <= 0:
+		return
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null:
+		_sim.upgrade_service.inventory.consume_power_line(amount)
+
+
+func _grant_power_line_inventory(amount: int) -> void:
+	if amount <= 0:
+		return
+	if _sim != null and "upgrade_service" in _sim and _sim.upgrade_service != null:
+		_sim.upgrade_service.inventory.grant_power_line(amount)
+
+
+func _map_runtime():
+	var tree := Engine.get_main_loop()
+	if tree == null or tree.root == null:
+		return null
+	return tree.root.get_node_or_null("/root/MapRuntime")
+
+
+func _map_runtime_for_terrain():
+	if _is_headless():
+		return null
+	return _map_runtime()
+
+
+func _draft_path_reaches_end_anchor(draft: PlacementDraft) -> bool:
+	if draft.end_kind != PlacementDraft.EndpointKind.NODE or draft.end_node_id < 0:
+		return false
+	var end_node = _sim.graph.get_node(draft.end_node_id)
+	if end_node == null:
+		return false
+	var end_anchor: Vector3i = end_node.get_anchor_cell()
+	if draft.draft_cells.is_empty():
+		return false
+	return draft.draft_cells[draft.draft_cells.size() - 1] == end_anchor

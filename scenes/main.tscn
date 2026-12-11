@@ -1,15 +1,18 @@
 [gd_scene format=3 uid="uid://cflbbkprikxsb"]
 
 [ext_resource type="Script" uid="uid://hvirbc25mcfe" path="res://scenes/main.gd" id="1_0wfyh"]
+[ext_resource type="Script" uid="uid://dd64k0ggvam2t" path="res://scripts/visual/wire_flow_visual.gd" id="1_flow"]
 [ext_resource type="Script" uid="uid://dneeyhwlualnk" path="res://scenes/grid_drawer.gd" id="1_o5qli"]
-[ext_resource type="Script" path="res://scripts/visual/wire_flow_visual.gd" id="1_flow"]
 [ext_resource type="Script" uid="uid://dwvv66tnpwexv" path="res://scripts/sim/level_simulation.gd" id="2_sim"]
 [ext_resource type="Script" uid="uid://b8a5ievlo5hb8" path="res://scripts/sim/placement_debug_overlay.gd" id="3_debug"]
-[ext_resource type="Script" path="res://scripts/camera/auto_zoom_controller.gd" id="3_zoom"]
+[ext_resource type="Script" uid="uid://d2ps3slmbjivq" path="res://scripts/camera/auto_zoom_controller.gd" id="3_zoom"]
 [ext_resource type="PackedScene" path="res://scenes/ui/progression/progression_hud.tscn" id="4_hud"]
+[ext_resource type="PackedScene" path="res://scenes/map/map_root.tscn" id="5_map"]
 
 [node name="Main" type="Node2D" unique_id=467488530]
 script = ExtResource("1_0wfyh")
+
+[node name="MapRoot" parent="." unique_id=1457321879 instance=ExtResource("5_map")]
 
 [node name="LevelSimulation" type="Node" parent="." unique_id=962735900]
 script = ExtResource("2_sim")

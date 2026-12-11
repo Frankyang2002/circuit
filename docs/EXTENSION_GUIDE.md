@@ -71,7 +71,7 @@ Safe patterns for extending the codebase. Always add tests in `tests/sim/` and r
 | **Files** | `upgrade_definition.gd`, `UpgradeDefaults._build_mvp_definitions`, `UpgradeType.EffectType`, `UpgradeApplicationService`, `RewardGenerator` tags |
 | **Interfaces** | `registry.load_definitions`, `apply(upgrade_id)` |
 | **State owner** | `UpgradeState` or `UpgradeInventory` |
-| **Tests** | `test_upgrade_stage10.gd` patterns, application + max level |
+| **Tests** | `test_upgrade_system.gd` patterns, application + max level |
 | **Mistakes** | Missing tag for minor slot fill; no `max_level` on non-repeatable |
 
 ---
@@ -104,10 +104,10 @@ Safe patterns for extending the codebase. Always add tests in `tests/sim/` and r
 
 | Item | Detail |
 |------|--------|
-| **Files** | `spawn_phase_config.gd`, new `.tres`, `mvp_run_config.tres` phases array |
+| **Files** | `spawn_phase_config.gd`, campaign `LevelPhaseDefinition`, or `FreePlayConfig` phase fields |
 | **Interfaces** | `TriggerType` enum, `RunDirector._phase_trigger_met` |
 | **State owner** | `RunDirector.phase_index` |
-| **Tests** | `test_run_config_stage11`, `test_sink_spawning_stage11` |
+| **Tests** | `test_run_config.gd`, `test_sink_spawning.gd` |
 | **Mistakes** | Trigger unreachable; cap 0; interval min > max |
 
 ---
@@ -119,7 +119,7 @@ Safe patterns for extending the codebase. Always add tests in `tests/sim/` and r
 | **Files** | `RunDirector._on_super_reward_resolved`, `RunConfig` fields |
 | **Interfaces** | `final_progression_cycle_id` or new predicate |
 | **State owner** | `RunDirector.pending_run_end`, `run_state` |
-| **Tests** | `test_run_state_stage11` |
+| **Tests** | `test_run_state.gd` |
 | **Mistakes** | Competing with loss `pending_run_end`; win during reward pause ordering |
 
 ---
@@ -143,7 +143,7 @@ Safe patterns for extending the codebase. Always add tests in `tests/sim/` and r
 | **Files** | `scenes/ui/`, `progression_hud.gd` composition |
 | **Interfaces** | Bind to signals (`summary_changed`, `snapshot_changed`); **do not** write sim state |
 | **State owner** | Read-only from `RunDirector` / `ProgressionSystem` / `UpgradeService` |
-| **Tests** | `test_run_ui_stage11` pattern (bind + signal refresh) |
+| **Tests** | `test_run_ui.gd` pattern (bind + signal refresh) |
 | **Mistakes** | Direct `GameState` mutation; hard-coded node paths without `bind_simulation` |
 
 ---

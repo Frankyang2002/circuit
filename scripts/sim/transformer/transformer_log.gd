@@ -1,6 +1,8 @@
 extends RefCounted
 class_name TransformerLog
 
+const BugReportLogger = preload("../../debug/bug_report_logger.gd")
+
 static var _blocked_keys: Dictionary = {}
 
 
@@ -47,6 +49,11 @@ static func input_blocked(packet_id: int, transformer_node_id: int, reason: Stri
 		"[TransformerInputBlocked] packet=%d transformer=%d reason=%s"
 		% [packet_id, transformer_node_id, reason]
 	)
+	if reason == "input_tier_mismatch":
+		BugReportLogger.record_event(
+			"TransformerConversionFailure",
+			"packet=%d transformer=%d reason=%s" % [packet_id, transformer_node_id, reason],
+		)
 
 
 static func output_blocked(job_id: int, transformer_node_id: int, reason: String) -> void:

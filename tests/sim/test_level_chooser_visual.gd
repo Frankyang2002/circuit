@@ -28,7 +28,7 @@ func _run_visual_smoke() -> void:
 		if RunTestContext.scene_tree != null and RunTestContext.scene_tree.root != null:
 			RunTestContext.scene_tree.root.add_child(carousel)
 		carousel.rebuild()
-		_runner.assert_eq(carousel._levels.size(), 12, "LCV1 playable count")
+		_runner.assert_eq(carousel._levels.size(), 15, "LCV1 playable count")
 		_runner.assert_not_null(carousel._left_card, "LCV1 left card")
 		_runner.assert_not_null(carousel._center_card, "LCV1 center card")
 		_runner.assert_not_null(carousel._right_card, "LCV1 right card")
@@ -115,7 +115,7 @@ func _run_visual_smoke() -> void:
 		var expected_x: float = (area_width - scrubber_width) * 0.5
 		_runner.assert_true(absf(carousel._level_scrubber.position.x - expected_x) < 1.0, "LCV4b scrubber centered")
 		_runner.assert_eq(carousel._level_scrubber.get_selected_index(), 0, "LCV4 scrubber selection")
-		_runner.assert_eq(carousel._level_scrubber.get_level_count(), 12, "LCV4 scrubber count")
+		_runner.assert_eq(carousel._level_scrubber.get_level_count(), 15, "LCV4 scrubber count")
 		carousel.queue_free()
 	)
 
@@ -128,18 +128,18 @@ func _run_visual_smoke() -> void:
 		card.configure(level, "—", 0, 0)
 		_runner.assert_false(card._description_label.text.is_empty(), "LCV5 description visible")
 		_runner.assert_false(card._mechanic_label.text.is_empty(), "LCV5 mechanic visible")
-		_runner.assert_true(card._preview.custom_minimum_size.x >= 320.0, "LCV5 preview width")
-		_runner.assert_true(card._preview.custom_minimum_size.y >= 220.0, "LCV5 preview height")
+		_runner.assert_true(card._preview.custom_minimum_size.x >= 400.0, "LCV5 preview width")
+		_runner.assert_true(card._preview.custom_minimum_size.y >= 280.0, "LCV5 preview height")
 		card.queue_free()
 	)
 
-	_runner.run_case("twelve_levels_navigable_via_wrap_logic", func() -> void:
+	_runner.run_case("fifteen_levels_navigable_via_wrap_logic", func() -> void:
 		var index: int = 0
-		for step in range(12):
-			index = LevelSelectLogic.wrap_index(index + 1, 12)
+		for step in range(15):
+			index = LevelSelectLogic.wrap_index(index + 1, 15)
 		_runner.assert_eq(index, 0, "LCV6 wrap returns to start")
-		for step in range(12):
-			index = LevelSelectLogic.wrap_index(index - 1, 12)
+		for step in range(15):
+			index = LevelSelectLogic.wrap_index(index - 1, 15)
 		_runner.assert_eq(index, 0, "LCV6 wrap left returns to start")
 	)
 

@@ -8,7 +8,8 @@
 /root (Viewport)
 ├── GameState          [autoload Node]
 ├── GridManager        [autoload Node]
-├── GameManager        [autoload Node]
+├── MapRuntime         [autoload Node]
+├── SceneManager       [autoload Node]
 ├── InputManager       [autoload Node2D]
 └── Main               [Node2D, scenes/main.tscn]
     ├── LevelSimulation [Node]
@@ -43,7 +44,7 @@ flowchart TB
     subgraph Autoloads
         GS[GameState]
         GM[GridManager]
-        GMgr[GameManager legacy]
+        MR[MapRuntime]
         IM[InputManager]
     end
 
@@ -82,7 +83,7 @@ flowchart TB
     RD -->|configure| LS
     PROG -->|delivery_completed| SS
     PH -->|bind_simulation| LS
-    GS -->|entity lists mirror| GM
+    MR -->|terrain rules| GM
 ```
 
 ---
@@ -91,7 +92,7 @@ flowchart TB
 
 | Object | Type | Lifetime | Notes |
 |--------|------|----------|-------|
-| `GameState`, `GridManager`, `GameManager`, `InputManager` | Autoload `Node` | App session | Persist across scene changes |
+| `GameState`, `GridManager`, `MapRuntime`, `SceneManager`, `InputManager` | Autoload `Node` | App session | Persist across scene changes |
 | `LevelSimulation` + child systems | `Node` | Main scene | Created with `main.tscn` |
 | `GridGraph`, `GridGraphBinding`, `PlacementController` | `RefCounted` | Owned by `LevelSimulation` vars | Recreated only on full sim rebuild |
 | `GeneratorRegistry`, `TransformerRegistry` | `RefCounted` | Owned by `LevelSimulation` | Cleared on run reset |
@@ -124,7 +125,6 @@ flowchart TB
 | `LevelSimulation` node instances | Sink/generator/transformer registries |
 | UI canvases | Progression, upgrades, run director counters |
 | | Spatial entities (generators, sinks, wires) |
-| | `GameState` entity lists (cleared in `clear_infrastructure`) |
 
 ---
 
@@ -139,7 +139,7 @@ sequenceDiagram
     participant RD as RunDirector
     participant Sub as Subsystems
 
-    AL->>AL: _ready (GameState, GridManager, GameManager, InputManager)
+    AL->>AL: _ready (GameState, GridManager, MapRuntime, InputManager, SceneManager)
     Main->>LS: _ready
     LS->>Sub: create graph, binding, placement, systems
     LS->>Sub: configure(self), wire signals
@@ -149,7 +149,7 @@ sequenceDiagram
     LS->>RD: startup_ready.emit
     alt autostart_run == true
         RD->>RD: start_new_run(mvp_config)
-        RD->>RD: _execute_reset_and_start
+        RD->>RD: _reset_and_start_run
         RD->>Sub: reset_for_run, clear graph
         RD->>GM: clear_infrastructure, place starting gen/sinks
         RD->>Sub: set_starting_inventory, connect signals
@@ -160,7 +160,7 @@ sequenceDiagram
 
 ### Step detail
 
-1. **Autoload init** — `GridManager.initialize_grid()` builds empty layer dicts; `GameManager` instantiates legacy `ChoicePopup` (inactive when `legacy_progression_enabled = false`).
+1. **Autoload init** — `GridManager.initialize_grid()` builds empty layer dicts. `GameState` only gates input and speed.
 2. **Main scene** — `LevelSimulation._ready` constructs all RefCounted + Node children.
 3. **Subsystem configure** — Each system receives `LevelSimulation` reference; `sinks.delivery_completed` → `progression_system.on_delivery_completed`.
 4. **`startup_ready`** — Emitted after `GridManager.register_level_simulation`.

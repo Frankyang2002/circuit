@@ -67,5 +67,8 @@ func _update_sprite() -> void:
 
 
 func _debug_labels_enabled() -> bool:
-	var game_state = get_node_or_null("/root/GameState")
-	return game_state != null and game_state.show_debug_ui
+	var tree := Engine.get_main_loop()
+	if tree is SceneTree and tree.root != null:
+		var game_state = tree.root.get_node_or_null("GameState")
+		return game_state != null and game_state.show_debug_ui
+	return false

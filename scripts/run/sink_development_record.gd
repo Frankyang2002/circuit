@@ -6,6 +6,8 @@ var cell: Vector3i = Vector3i.ZERO
 var tier: int = 1
 var remaining: float = 0.0
 var duration: float = 0.0
+var run_generation: int = 0
+var allow_path_break: bool = false
 
 
 func to_dictionary() -> Dictionary:
@@ -17,4 +19,6 @@ func to_dictionary() -> Dictionary:
 		"tier": tier,
 		"remaining": remaining,
 		"duration": duration,
+		"run_generation": run_generation,
+		"allow_path_break": allow_path_break,
 	}

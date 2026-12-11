@@ -1,0 +1,11 @@
+[gd_scene format=3 uid="uid://7xyo2o5pbexl"]
+
+[ext_resource type="Script" uid="uid://dtfvewl7g8fdp" path="res://scenes/ui/LoadingIndicator/loading_indicator.gd" id="1"]
+
+[node name="LoadingIndicator" type="Control" unique_id=1497118901]
+layout_mode = 3
+anchors_preset = 0
+offset_top = -46.0
+offset_bottom = -46.0
+mouse_filter = 2
+script = ExtResource("1")

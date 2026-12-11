@@ -5,14 +5,14 @@
 [node name="PowerSource" type="Node2D" unique_id=1107393437]
 script = ExtResource("1_vm546")
 
-[node name="ProductionIndicatorAnchor" type="Control" parent="."]
+[node name="ProductionIndicatorAnchor" type="Control" parent="." unique_id=1213325402]
 layout_mode = 3
 anchors_preset = 0
 offset_top = -46.0
 offset_bottom = -46.0
 
-[node name="ProductionIndicator" type="Control" parent="ProductionIndicatorAnchor"]
-layout_mode = 0
+[node name="ProductionIndicator" type="Control" parent="ProductionIndicatorAnchor" unique_id=1935573365]
+anchors_preset = 0
 offset_right = 16.0
 offset_bottom = 16.0
 

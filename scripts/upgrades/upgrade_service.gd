@@ -10,7 +10,7 @@ const UpgradeInventory = preload("upgrade_inventory.gd")
 const UpgradeModifiers = preload("upgrade_modifiers.gd")
 const UpgradeRegistry = preload("upgrade_registry.gd")
 const RewardGenerator = preload("reward_generator.gd")
-const RewardContextBuilder = preload("reward_context_builder.gd")
+const RewardContext = preload("reward_context.gd")
 const RewardWeightConfig = preload("reward_weight_config.gd")
 const RewardCandidateSet = preload("reward_candidate_set.gd")
 const UpgradeApplicationService = preload("upgrade_application_service.gd")
@@ -18,6 +18,7 @@ const UpgradeSerialization = preload("upgrade_serialization.gd")
 const RewardType = preload("../progression/reward_type.gd")
 const InventoryCatalog = preload("../ui/inventory/inventory_catalog.gd")
 const EnergyTier = preload("../sim/energy/energy_tier.gd")
+const RunConfig = preload("../run/run_config.gd")
 
 ## Emitted when inventory or upgrade summary changes (HUD/tools refresh).
 signal summary_changed()
@@ -36,7 +37,6 @@ var candidate_sets_by_milestone_key: Dictionary = {}
 var selected_upgrade_log: Array = []
 
 var _sim = null
-var _context_builder: RewardContextBuilder = RewardContextBuilder.new()
 var _reward_generator: RewardGenerator = RewardGenerator.new()
 var _application_service: UpgradeApplicationService = UpgradeApplicationService.new()
 
@@ -47,13 +47,18 @@ var pending_generator_tier: int = 0
 var pending_zone_tier: int = 0
 var speed_token_mode_active: bool = false
 var demolish_mode_active: bool = false
+var campaign_allowed_upgrade_ids: Array[StringName] = []
 
 var _fresh_inventory_initialized: bool = false
+var _playfield_expanded_milestone_keys: Dictionary = {}
 
 
 func configure(level_simulation) -> void:
 	_sim = level_simulation
 	registry = UpgradeDefaults.build_registry()
+	var game_balance: GameBalance = GameBalance.load_default()
+	game_balance.apply_to_upgrade_balance(balance)
+	game_balance.apply_to_reward_weights(weight_config)
 	modifiers.configure(state, balance, _sim.graph if _sim != null else null)
 	_application_service.configure(registry, state, inventory, balance, modifiers, _sim.graph if _sim != null else null)
 	if not inventory.inventory_changed.is_connected(_on_inventory_changed):
@@ -66,7 +71,7 @@ func initialize_fresh_inventory(standard_wire: int) -> void:
 	inventory.notify_inventory_changed()
 
 
-func initialize_stage10_fresh_state() -> void:
+func initialize_fresh_state_if_needed() -> void:
 	if _fresh_inventory_initialized:
 		return
 	initialize_fresh_inventory(balance.starting_standard_wire_length)
@@ -90,20 +95,35 @@ func reset_for_run() -> void:
 	pending_zone_tier = 0
 	speed_token_mode_active = false
 	demolish_mode_active = false
+	campaign_allowed_upgrade_ids.clear()
 	_fresh_inventory_initialized = false
+	_playfield_expanded_milestone_keys.clear()
 	modifiers.configure(state, balance, _sim.graph if _sim != null else null)
 	_application_service.configure(registry, state, inventory, balance, modifiers, _sim.graph if _sim != null else null)
 
 
-func set_starting_inventory(standard_wire: int) -> void:
+func set_campaign_allowed_upgrades(ids: Array[StringName]) -> void:
+	campaign_allowed_upgrade_ids = ids.duplicate()
+
+
+func clear_campaign_state() -> void:
+	campaign_allowed_upgrade_ids.clear()
+
+
+func set_starting_inventory(standard_wire: int, power_lines: int = 0) -> void:
 	initialize_fresh_inventory(standard_wire)
+	inventory.power_line_count = maxi(0, power_lines)
+
+
+func apply_starting_token_inventory(config: RunConfig) -> void:
+	inventory.apply_starting_tokens_from_run(config)
 
 
 ## Returns persisted candidate set; generates once per milestone_key (no reroll on reopen).
 func ensure_candidates(milestone_key: String, reward_type: int) -> RefCounted:
 	if candidate_sets_by_milestone_key.has(milestone_key):
 		return candidate_sets_by_milestone_key[milestone_key]
-	var context = _context_builder.build(_sim, registry, state, inventory)
+	var context = RewardContext.from_sim(_sim, registry, state, inventory)
 	var set = _reward_generator.generate_candidates(
 		milestone_key,
 		reward_type,
@@ -135,9 +155,9 @@ func apply_selected_reward(upgrade_id: String, entry) -> Dictionary:
 	if not set.candidate_upgrade_ids.has(upgrade_id):
 		return {"ok": false, "reason": "invalid_candidate"}
 
-	var context = _context_builder.build(_sim, registry, state, inventory)
+	var context = RewardContext.from_sim(_sim, registry, state, inventory)
 	var def = registry.get_definition(upgrade_id)
-	if def != null and not def.repeatable and context.maxed_upgrade_ids.has(upgrade_id):
+	if def != null and context.maxed_upgrade_ids.has(upgrade_id):
 		return {"ok": false, "reason": "maxed"}
 
 	var result: Dictionary = _application_service.apply(upgrade_id)
@@ -163,6 +183,7 @@ func resolve_reward_completed(entry) -> void:
 func get_upgrade_summary() -> Dictionary:
 	return {
 		"standard_wire_length": inventory.standard_wire_length,
+		"power_line_count": inventory.power_line_count,
 		"production_speed_tokens": inventory.production_speed_tokens,
 		"generator_tokens_by_tier": inventory.generator_tokens_by_tier.duplicate(),
 		"generic_step_up_tokens": inventory.generic_step_up_tokens,
@@ -170,9 +191,8 @@ func get_upgrade_summary() -> Dictionary:
 		"universal_generator_tokens": inventory.universal_generator_tokens,
 		"zone_tokens_by_tier": inventory.zone_tokens_by_tier.duplicate(),
 		"demolish_tokens": inventory.demolish_tokens,
-		"tier_duration_levels": state.tier_duration_level.duplicate(),
-		"tier_packet_speed_levels": state.tier_packet_speed_level.duplicate(),
 		"global_production_speed_level": state.global_production_speed_level,
+		"global_duration_level": state.global_duration_level,
 		"global_packet_speed_level": state.global_packet_speed_level,
 		"local_speed_assignments": state.local_speed_token_count_by_node.duplicate(),
 		"placement_mode": placement_mode,
@@ -184,84 +204,36 @@ func get_wire_length_available() -> int:
 	return inventory.get_wire_length()
 
 
+func get_power_line_available() -> int:
+	return inventory.get_power_line_count()
+
+
+func is_power_line_placement_mode() -> bool:
+	return placement_mode == "power_line"
+
+
 func get_inventory_slots() -> Array[Dictionary]:
-	var slots: Array[Dictionary] = []
-	_append_slot(slots, "wire_standard", inventory.standard_wire_length)
-	for tier in EnergyTier.all_tiers():
-		var count: int = inventory.get_generator_token_count(tier)
-		if count > 0:
-			_append_slot(slots, "generator_t%d" % tier, count)
-	if inventory.generic_step_up_tokens > 0:
-		_append_slot(slots, "transformer_up", inventory.generic_step_up_tokens)
-	if inventory.generic_step_down_tokens > 0:
-		_append_slot(slots, "transformer_down", inventory.generic_step_down_tokens)
-	if inventory.universal_generator_tokens > 0:
-		_append_slot(slots, "universal_generator", inventory.universal_generator_tokens)
-	if inventory.production_speed_tokens > 0:
-		_append_slot(slots, "speed_token", inventory.production_speed_tokens)
-	if inventory.demolish_tokens > 0:
-		_append_slot(slots, "demolish", inventory.demolish_tokens)
-	for tier in EnergyTier.all_tiers():
-		var zone_count: int = inventory.get_zone_token_count(tier)
-		if zone_count > 0:
-			_append_slot(slots, "zone_t%d" % tier, zone_count)
-	return slots
+	return InventoryCatalog.build_visible_slots(inventory)
 
 
 func has_inventory_for_slot(slot_id: String) -> bool:
-	return _slot_count(slot_id) > 0
+	return inventory.count_for_slot(slot_id) > 0
 
 
 func consume_inventory_for_slot(slot_id: String) -> bool:
-	match slot_id:
-		"wire_standard":
-			return true
-		"transformer_up":
-			return inventory.consume_step_up_token()
-		"transformer_down":
-			return inventory.consume_step_down_token()
-		"universal_generator":
-			return inventory.consume_universal_generator_token()
-		"speed_token":
-			return true
-		"demolish":
-			return inventory.consume_demolish_token()
-		_:
-			if slot_id.begins_with("generator_t"):
-				return inventory.consume_generator_token(int(slot_id.substr("generator_t".length())))
-			if slot_id.begins_with("zone_t"):
-				return inventory.consume_zone_token(int(slot_id.substr("zone_t".length())))
-	return false
+	return inventory.consume_for_slot(slot_id)
 
 
 func refund_inventory_for_slot(slot_id: String) -> bool:
-	match slot_id:
-		"wire_standard", "speed_token":
-			return true
-		"demolish":
-			return false
-		"transformer_up":
-			inventory.refund_step_up_token()
-			return true
-		"transformer_down":
-			inventory.refund_step_down_token()
-			return true
-		"universal_generator":
-			inventory.refund_universal_generator_token()
-			return true
-		_:
-			if slot_id.begins_with("generator_t"):
-				inventory.refund_generator_token(int(slot_id.substr("generator_t".length())))
-				return true
-			if slot_id.begins_with("zone_t"):
-				return false
-	return false
+	return inventory.refund_for_slot(slot_id)
 
 
 func begin_inventory_slot(slot_id: String) -> bool:
 	match slot_id:
 		"wire_standard":
 			return begin_wire_placement()
+		"power_line":
+			return begin_power_line_placement()
 		"speed_token":
 			begin_speed_token_mode()
 			return true
@@ -282,15 +254,11 @@ func begin_inventory_slot(slot_id: String) -> bool:
 
 
 func is_building_slot(slot_id: String) -> bool:
-	return (
-		slot_id.begins_with("generator_t")
-		or slot_id == "universal_generator"
-		or slot_id.begins_with("transformer_")
-	)
+	return InventoryCatalog.is_building_slot(slot_id)
 
 
 func is_draggable_slot(slot_id: String) -> bool:
-	if slot_id == "wire_standard" or slot_id.begins_with("zone_t"):
+	if InventoryCatalog.is_non_draggable_slot(slot_id):
 		return false
 	return has_inventory_for_slot(slot_id)
 
@@ -327,44 +295,11 @@ func is_building_placement_mode() -> bool:
 	return not get_building_slot_id_for_mode().is_empty()
 
 
-func _append_slot(slots: Array[Dictionary], slot_id: String, count: int) -> void:
-	if count <= 0:
-		return
-	slots.append({
-		"slot_id": slot_id,
-		"count": count,
-		"display_name": InventoryCatalog.display_name_for_slot(slot_id),
-		"description": InventoryCatalog.description_for_slot(slot_id),
-		"icon": InventoryCatalog.icon_for_slot(slot_id),
-		"is_building": is_building_slot(slot_id),
-		"is_draggable": is_draggable_slot(slot_id),
-	})
-
-
-func _slot_count(slot_id: String) -> int:
-	match slot_id:
-		"wire_standard":
-			return inventory.standard_wire_length
-		"transformer_up":
-			return inventory.generic_step_up_tokens
-		"transformer_down":
-			return inventory.generic_step_down_tokens
-		"universal_generator":
-			return inventory.universal_generator_tokens
-		"speed_token":
-			return inventory.production_speed_tokens
-		"demolish":
-			return inventory.demolish_tokens
-		_:
-			if slot_id.begins_with("generator_t"):
-				return inventory.get_generator_token_count(int(slot_id.substr("generator_t".length())))
-			if slot_id.begins_with("zone_t"):
-				return inventory.get_zone_token_count(int(slot_id.substr("zone_t".length())))
-	return 0
-
-
 func _apply_playfield_expansion_for_reward(entry) -> void:
 	if entry == null or _sim == null:
+		return
+	var milestone_key: String = String(entry.milestone_key)
+	if milestone_key.is_empty() or _playfield_expanded_milestone_keys.has(milestone_key):
 		return
 	var expansion: int = 0
 	match int(entry.reward_type):
@@ -373,11 +308,16 @@ func _apply_playfield_expansion_for_reward(entry) -> void:
 		RewardType.Type.MAJOR:
 			expansion = 1
 		RewardType.Type.SUPER:
-			expansion = 3
+			expansion = 1
 		_:
 			return
-	if _sim.has_method("expand_playfield"):
-		_sim.call_deferred("expand_playfield", expansion)
+	if expansion <= 0:
+		return
+	_playfield_expanded_milestone_keys[milestone_key] = true
+	if _sim.has_method("unlock_next_playfield_region"):
+		_sim.unlock_next_playfield_region(expansion)
+	elif _sim.has_method("expand_playfield"):
+		_sim.expand_playfield(expansion)
 
 
 func on_infrastructure_registered(node_id: int) -> void:
@@ -450,6 +390,19 @@ func begin_wire_placement() -> bool:
 	return true
 
 
+func begin_power_line_placement() -> bool:
+	if inventory.power_line_count <= 0 and not _sim.placement.placement_debug_free_wires:
+		return false
+	pending_zone_tier = 0
+	pending_generator_tier = 0
+	pending_transformer_direction = ""
+	speed_token_mode_active = false
+	demolish_mode_active = false
+	placement_mode = "power_line"
+	placement_mode_changed.emit(placement_mode)
+	return true
+
+
 func begin_generator_placement(tier: int, universal: bool = false) -> bool:
 	if universal:
 		if inventory.universal_generator_tokens <= 0:
@@ -495,7 +448,7 @@ func can_apply_inventory_to_cell(slot_id: String, cell: Vector3i) -> bool:
 			if entity == null or _sim.sink_demolish == null:
 				return false
 			return _sim.sink_demolish.can_demolish(entity)
-		"wire_standard":
+		"wire_standard", "power_line":
 			return false
 		_:
 			if is_building_slot(slot_id):
@@ -544,17 +497,13 @@ func try_apply_inventory_to_node(slot_id: String, node_id: int) -> Dictionary:
 		return {"ok": false, "reason": "no_sim"}
 	if not _is_valid_speed_token_target(node_id):
 		return {"ok": false, "reason": "invalid_target"}
-	var count: int = state.get_local_speed_token_count(node_id)
-	if count >= balance.max_local_speed_tokens_per_building:
-		return {"ok": false, "reason": "cap_reached"}
-	inventory.production_speed_tokens -= 1
-	state.add_local_speed_token(node_id)
-	inventory.inventory_changed.emit()
-	modifiers.configure(state, balance, _sim.graph)
+	var result: Dictionary = _application_service.apply_local_speed_token(node_id)
+	if not result.get("ok", false):
+		return result
 	summary_changed.emit()
 	if inventory.production_speed_tokens <= 0:
 		cancel_placement_mode()
-	return {"ok": true, "reason": ""}
+	return result
 
 
 func can_apply_inventory_to_node(slot_id: String, node_id: int) -> bool:

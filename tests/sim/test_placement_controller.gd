@@ -1,5 +1,7 @@
 extends RefCounted
 
+const SimTestFactory = preload("res://tests/sim/sim_test_factory.gd")
+
 var _failures: int = 0
 var _tests_run: int = 0
 var _tests_started: int = 0
@@ -52,14 +54,7 @@ func _load_scripts() -> void:
 
 
 func _harness():
-	var sim = {
-		"graph": GridGraph.new(),
-		"binding": GridGraphBinding.new(),
-	}
-	sim.placement = PlacementController.new(sim)
-	sim.placement.test_wire_inventory = 20
-	sim.placement.test_spatial_grid = {}
-	return sim
+	return SimTestFactory.make_placement_sim(20)
 
 
 func _run_node_to_node_tests() -> void:
@@ -80,7 +75,7 @@ func _run_node_to_node_tests() -> void:
 	var result = sim.placement.commit_draft(draft)
 	_assert_true(result.ok, "P1 node to node commit")
 	_assert_eq(sim.graph.get_all_edge_ids().size(), 1, "P1 one logical edge")
-	_assert_eq(sim.placement.test_wire_inventory, 17, "P1 inventory decremented by path length")
+	_assert_eq(SimTestFactory.wire_length(sim), 17, "P1 inventory decremented by path length")
 
 
 func _run_wire_endpoint_tests() -> void:
@@ -200,7 +195,7 @@ func _run_delete_and_junction_tests() -> void:
 	var delete_result = sim.placement.delete_connection_at_cell(Vector3i(2, 0, 0))
 	_assert_true(delete_result.ok, "P7 delete interior cell removes edge")
 	_assert_eq(sim.graph.get_all_edge_ids().size(), 0, "P7 graph edge removed")
-	_assert_eq(sim.placement.test_wire_inventory, 24, "P7 inventory refunded on delete")
+	_assert_eq(SimTestFactory.wire_length(sim), 24, "P7 inventory refunded on delete")
 
 	var sim_b = _harness()
 	var gen = sim_b.graph.add_node(GraphNodeKind.Kind.GENERATOR, Vector3i(0, 0, 0))
@@ -249,7 +244,7 @@ func _run_base_only_tests() -> void:
 	var reject = sim.placement.commit_draft(draft)
 	_assert_false(reject.ok, "P10 non-base layer rejected")
 	_assert_eq(reject.code, GraphOpResult.Code.UNSUPPORTED_LAYER, "P10 unsupported layer code")
-	_assert_eq(sim.placement.test_wire_inventory, 20, "P10 inventory unchanged")
+	_assert_eq(SimTestFactory.wire_length(sim), 20, "P10 inventory unchanged")
 
 
 func _run_case(method: Callable) -> void:

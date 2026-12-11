@@ -31,23 +31,27 @@ func run_all() -> Dictionary:
 func _run_filter_tests() -> void:
 	_runner.run_case("all_playable_levels_visible_in_logic", func() -> void:
 		var playable := LevelSelectLogic.get_playable_levels()
-		_runner.assert_eq(playable.size(), 12, "LC1 twelve playable levels")
+		_runner.assert_eq(playable.size(), 15, "LC1 fifteen playable levels")
 		_runner.assert_eq(playable[0].level_id, &"first_connection", "LC1 first level")
-		_runner.assert_eq(playable[11].level_id, &"open_grid", "LC1 twelfth level")
+		_runner.assert_eq(playable[14].level_id, &"river_labyrinth", "LC1 fifteenth level")
 	)
 
 	_runner.run_case("all_authored_levels_playable", func() -> void:
 		for level in LevelSelectLogic.get_playable_levels():
 			_runner.assert_true(level.is_playable, "LC2 playable flag")
 		var all_count: int = LevelPresets.all_levels().size()
-		_runner.assert_eq(all_count, 12, "LC2 twelve authored levels")
-		_runner.assert_eq(LevelSelectLogic.get_playable_levels().size(), 12, "LC2 chooser shows all levels")
+		_runner.assert_eq(all_count, 15, "LC2 fifteen authored levels")
+		_runner.assert_eq(LevelSelectLogic.get_playable_levels().size(), 15, "LC2 chooser shows all levels")
 	)
 
-	_runner.run_case("no_unlock_gating_in_scene_manager", func() -> void:
+	_runner.run_case("debug_mode_unlocks_all_campaign_levels", func() -> void:
 		var manager := SceneManagerScript.new()
-		_runner.assert_true(manager.is_level_unlocked(&"three_regions"), "LC3 all unlocked")
-		_runner.assert_true(manager.is_level_unlocked(&"open_grid"), "LC3 last level unlocked")
+		## Editor play is DEV: BuildConfig unlocks all campaign levels at query time.
+		_runner.assert_true(manager.is_level_unlocked(&"three_regions"), "LC3 mid unlocked")
+		_runner.assert_true(manager.is_level_unlocked(&"twin_rivers"), "LC3 L13 unlocked")
+		_runner.assert_true(manager.is_level_unlocked(&"concentric_moats"), "LC3 L14 unlocked")
+		_runner.assert_true(manager.is_level_unlocked(&"river_labyrinth"), "LC3 L15 unlocked")
+		_runner.assert_eq(manager.get_level_display_stars(&"twin_rivers"), 0, "LC3 DEV does not fake stars")
 		manager.free()
 	)
 
@@ -99,16 +103,16 @@ func _run_display_tests() -> void:
 
 func _run_navigation_tests() -> void:
 	_runner.run_case("wrap_index_wraps_both_directions", func() -> void:
-		_runner.assert_eq(LevelSelectLogic.wrap_index(-1, 12), 11, "LC8 wrap left")
-		_runner.assert_eq(LevelSelectLogic.wrap_index(12, 12), 0, "LC8 wrap right")
-		_runner.assert_eq(LevelSelectLogic.wrap_index(2, 12), 2, "LC8 middle unchanged")
+		_runner.assert_eq(LevelSelectLogic.wrap_index(-1, 15), 14, "LC8 wrap left")
+		_runner.assert_eq(LevelSelectLogic.wrap_index(15, 15), 0, "LC8 wrap right")
+		_runner.assert_eq(LevelSelectLogic.wrap_index(2, 15), 2, "LC8 middle unchanged")
 	)
 
 	_runner.run_case("initial_selection_prefers_last_level", func() -> void:
 		var playable := LevelSelectLogic.get_playable_levels()
 		_runner.assert_eq(
-			LevelSelectLogic.initial_selection_index(playable, &"open_grid"),
-			11,
+			LevelSelectLogic.initial_selection_index(playable, &"river_labyrinth"),
+			14,
 			"LC9 last level index",
 		)
 		_runner.assert_eq(
@@ -122,7 +126,7 @@ func _run_navigation_tests() -> void:
 		var next = LevelSelectLogic.get_next_playable_level(&"first_connection")
 		_runner.assert_not_null(next, "LC10 has next")
 		_runner.assert_eq(next.level_id, &"separate_supplies", "LC10 next id")
-		_runner.assert_false(LevelSelectLogic.has_next_playable_level(&"open_grid"), "LC10 last has no next")
+		_runner.assert_false(LevelSelectLogic.has_next_playable_level(&"river_labyrinth"), "LC10 last has no next")
 	)
 
 	_runner.run_case("menu_screen_escape_logic", func() -> void:
@@ -152,10 +156,9 @@ func _run_carousel_tests() -> void:
 			RunTestContext.scene_tree.root.add_child(carousel)
 		carousel.rebuild()
 		carousel._layout_static()
-		var left_event := InputEventKey.new()
-		left_event.keycode = KEY_A
-		left_event.pressed = true
-		_runner.assert_true(carousel.handle_input(left_event), "LC13 A key handled")
+		carousel.navigate(-1)
+		_runner.assert_true(carousel.is_slide_active(), "LC13 navigate starts slide")
+		carousel.stop_all_tweens()
 		carousel.queue_free()
 	)
 
@@ -186,6 +189,59 @@ func _run_carousel_tests() -> void:
 	_runner.run_case("old_grid_panel_script_removed", func() -> void:
 		var panel_script = load("res://scripts/menu/level_select_panel.gd")
 		_runner.assert_null(panel_script, "LC16 old panel removed")
+	)
+
+	_runner.run_case("carousel_ignores_direction_when_screen_inactive", func() -> void:
+		var carousel: LevelCarousel = LevelCarouselScript.new()
+		if RunTestContext.scene_tree != null and RunTestContext.scene_tree.root != null:
+			RunTestContext.scene_tree.root.add_child(carousel)
+		carousel.rebuild()
+		carousel._layout_static()
+		carousel.set_screen_active(false)
+		_runner.assert_false(carousel._can_consume_directional_input(), "LC18 inactive does not consume")
+		carousel.set_screen_active(true)
+		_runner.assert_true(carousel._can_consume_directional_input(), "LC18 active consumes")
+		carousel.queue_free()
+	)
+
+	_runner.run_case("overwrite_modal_freezes_pending_level", func() -> void:
+		var CampaignAutosaveStore = load("res://scripts/run/campaign_autosave_store.gd")
+		CampaignAutosaveStore.use_test_path()
+		CampaignAutosaveStore.reset_for_tests()
+		var playable := LevelSelectLogic.get_playable_levels()
+		CampaignAutosaveStore.save_snapshot({
+			"snapshot_version": 1,
+			"level_id": String(playable[3].level_id),
+			"phase": 1,
+			"timestamp": 1.0,
+			"run": {"save_version": 1, "phase_index": 1},
+			"simulation": {"graph": {"nodes": [], "edges": []}},
+		})
+		LevelSelectLogic.set_last_selected_level_id(playable[0].level_id)
+		var carousel: LevelCarousel = LevelCarouselScript.new()
+		if RunTestContext.scene_tree != null and RunTestContext.scene_tree.root != null:
+			RunTestContext.scene_tree.root.add_child(carousel)
+		carousel.rebuild()
+		carousel._layout_static()
+		carousel.select_level_index(0)
+		carousel.set_screen_active(true)
+		var launched: Array = []
+		carousel.level_launch_requested.connect(func(level: LevelDefinition) -> void:
+			launched.append(level)
+		)
+		var pending_id: StringName = carousel.get_selected_level_id()
+		_runner.assert_ne(pending_id, playable[3].level_id, "LC19 not the saved level")
+		carousel.launch_selected_level()
+		_runner.assert_true(carousel.is_overwrite_warning_visible(), "LC19 warning open")
+		_runner.assert_false(carousel._can_consume_directional_input(), "LC19 modal blocks consume")
+		carousel.navigate(1)
+		carousel.select_level_index(2)
+		_runner.assert_eq(carousel.get_selected_level_id(), pending_id, "LC19 selection frozen")
+		carousel.confirm_overwrite_new_run()
+		_runner.assert_eq(launched.size(), 1, "LC19 confirm launches")
+		_runner.assert_eq(launched[0].level_id, pending_id, "LC19 pending level launched")
+		CampaignAutosaveStore.reset_for_tests()
+		carousel.queue_free()
 	)
 
 

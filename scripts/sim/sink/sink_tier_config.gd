@@ -7,11 +7,19 @@ class_name SinkTierConfig
 ## Energy credited per successful delivery (added to stored_energy).
 @export var energy_per_delivery: float = 1.0
 ## Cumulative stored energy required to reach visual tier 2, then tier 3.
-@export var energy_required_for_upgrade: Array[float] = [20.0, 100.0]
+@export var energy_required_for_upgrade: Array[float] = [20.0, 50.0]
 ## Minimum stored energy to count as powered at each visual tier (index 0 = tier 1).
 @export var power_reserve_required: Array[float] = [0.0, 2.0, 4.0]
 ## How long powered_remaining lasts after delivery at each visual tier.
-@export var powered_duration_by_visual_tier: Array[float] = [10.0, 15.0, 22.0]
+@export var powered_duration_by_visual_tier: Array[float] = [10.0, 20.0, 30.0]
+
+
+func _init() -> void:
+	GameBalance.load_default().apply_to_sink_tier_config(self)
+
+
+static func default_upgrade_thresholds() -> Array[float]:
+	return GameBalance.load_default().sink_energy_required_for_upgrade.duplicate()
 
 
 static func default_config() -> SinkTierConfig:

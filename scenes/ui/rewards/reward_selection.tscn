@@ -21,7 +21,6 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 2
 
 [node name="DimOverlay" type="ColorRect" parent="Root" unique_id=396615437]
 layout_mode = 1
@@ -30,7 +29,6 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 2
 color = Color(0.02, 0.03, 0.06, 0.72)
 
 [node name="TitleLabel" type="Label" parent="Root" unique_id=974857169]
@@ -46,13 +44,26 @@ text = "Minor Reward"
 horizontal_alignment = 1
 vertical_alignment = 1
 
+[node name="InstructionLabel" type="Label" parent="Root" unique_id=1541635077]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 88.0
+offset_bottom = 112.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(0.68, 0.74, 0.84, 1)
+theme_override_font_sizes/font_size = 15
+text = "Click again to confirm."
+horizontal_alignment = 1
+vertical_alignment = 1
+
 [node name="ColumnsRow" type="HBoxContainer" parent="Root" unique_id=293504198]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 24.0
-offset_top = 96.0
+offset_top = 120.0
 offset_right = -24.0
 offset_bottom = -24.0
 grow_horizontal = 2

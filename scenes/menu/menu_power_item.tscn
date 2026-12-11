@@ -1,40 +1,40 @@
-[gd_scene load_steps=2 format=3 uid="uid://menu_power_item"]
+[gd_scene format=3 uid="uid://cmcvh4slcfhah"]
 
-[ext_resource type="Script" path="res://scripts/menu/menu_power_item.gd" id="1_script"]
+[ext_resource type="Script" uid="uid://bpo1jqpvwx8qc" path="res://scripts/menu/menu_power_item.gd" id="1_script"]
 
-[node name="MenuPowerItem" type="Control"]
-custom_minimum_size = Vector2(420, 72)
+[node name="MenuPowerItem" type="Control" unique_id=1573494003]
+custom_minimum_size = Vector2(460, 80)
 layout_mode = 3
 anchors_preset = 0
 script = ExtResource("1_script")
 
-[node name="WireVisual" type="Line2D" parent="."]
-position = Vector2(24, 36)
+[node name="WireVisual" type="Line2D" parent="." unique_id=1444145713]
+visible = false
+position = Vector2(24, 40)
+points = PackedVector2Array(0, 0, 72, 0)
 width = 4.0
 default_color = Color(0.2, 0.2, 0.2, 1)
-points = PackedVector2Array(0, 0, 72, 0)
 
-[node name="PacketVisual" type="Sprite2D" parent="."]
-position = Vector2(24, 36)
+[node name="PacketVisual" type="Sprite2D" parent="." unique_id=1574781980]
+position = Vector2(24, 40)
 scale = Vector2(0.45, 0.45)
 
-[node name="DestinationVisual" type="Sprite2D" parent="."]
-position = Vector2(96, 36)
-scale = Vector2(0.35, 0.35)
+[node name="DestinationVisual" type="Sprite2D" parent="." unique_id=2141655592]
 modulate = Color(0.8, 0.2, 0.2, 1)
+position = Vector2(96, 40)
+scale = Vector2(0.35, 0.35)
 
-[node name="Label" type="Label" parent="."]
+[node name="Label" type="Label" parent="." unique_id=1842806434]
 layout_mode = 0
 offset_left = 120.0
-offset_top = 22.0
-offset_right = 400.0
-offset_bottom = 52.0
-theme_override_font_sizes/font_size = 22
+offset_top = 18.0
+offset_right = 440.0
+offset_bottom = 56.0
+theme_override_font_sizes/font_size = 32
 text = "Menu Item"
 
-[node name="InteractionArea" type="Button" parent="."]
+[node name="InteractionArea" type="Button" parent="." unique_id=1011956427]
 layout_mode = 0
-offset_right = 420.0
-offset_bottom = 72.0
+offset_right = 460.0
+offset_bottom = 80.0
 flat = true
-focus_mode = 2
